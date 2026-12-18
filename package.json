@@ -1,0 +1,10 @@
+{
+  "name": "solar-system",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/",
+    "serve": "node tools/serve.mjs 8080",
+    "build:assets": "node tools/build-assets.mjs"
+  }
+}
