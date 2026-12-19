@@ -4,19 +4,18 @@
 // Self-contained ON PURPOSE: its own server + browser lifecycle (same harness
 // pattern as smoke.test.js), but it must NOT import from smoke.test.js —
 // node --test would re-run smoke's tests through the import. Ephemeral port
-// (listen(0)) keeps the two suites collision-free when they run in parallel.
+// (port: 0) keeps the two suites collision-free when they run in parallel.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
-import { createServer } from '../tools/serve.mjs';
+import { createServer } from '../tools/serve.js'; // .js specifier → serve.ts
 import { fileURLToPath } from 'node:url';
 
-const ROOT = fileURLToPath(new URL('../', import.meta.url));
+const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
 
 async function startServer() {
-  const server = createServer(ROOT);
-  await new Promise(r => server.listen(0, '127.0.0.1', r));
-  return { server, origin: `http://127.0.0.1:${server.address().port}` };
+  const h = createServer({ root: DIST, port: 0 });
+  return { server: { close: h.stop }, origin: h.origin };
 }
 
 async function newPage(browser) {

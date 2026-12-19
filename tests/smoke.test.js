@@ -1,15 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import puppeteer from 'puppeteer';
-import { createServer } from '../tools/serve.mjs';
+import { createServer } from '../tools/serve.js'; // .js specifier → serve.ts
 import { fileURLToPath } from 'node:url';
 
-const ROOT = fileURLToPath(new URL('../', import.meta.url));
+const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
 
 export async function startServer() {
-  const server = createServer(ROOT);
-  await new Promise(r => server.listen(0, '127.0.0.1', r));
-  return { server, origin: `http://127.0.0.1:${server.address().port}` };
+  const h = createServer({ root: DIST, port: 0 });
+  return { server: { close: h.stop }, origin: h.origin };
 }
 
 export async function newPage(browser) {

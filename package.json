@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "bun test --timeout 300000 tests/",
-    "serve": "bun tools/serve.mjs 8181",
+    "test": "bun tools/build.ts && bun test --timeout 300000 tests/",
+    "serve": "bun tools/build.ts && bun tools/serve.ts 8181",
     "build:assets": "bun tools/build-assets.mjs",
     "build": "bun tools/build.ts",
     "dev": "bun tools/build.ts --watch",
