@@ -5,11 +5,19 @@
   "scripts": {
     "test": "bun test --timeout 300000 tests/",
     "serve": "bun tools/serve.mjs 8181",
-    "build:assets": "bun tools/build-assets.mjs"
+    "build:assets": "bun tools/build-assets.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "bun lint",
+    "fmt": "bun fmt ."
   },
   "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/node": "^26.6.12",
+    "@types/three": "0.187.0",
     "puppeteer": "^26.3.0",
-    "sharp": "^0.35.6"
+    "sharp": "^0.35.6",
+    "three": "0.187.0",
+    "typescript": "^7.1.2"
   },
   "trustedDependencies": [
     "puppeteer"
