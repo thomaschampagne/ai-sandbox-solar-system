@@ -6,5 +6,12 @@
     "test": "node --test tests/",
     "serve": "node tools/serve.mjs 8080",
     "build:assets": "node tools/build-assets.mjs"
+  },
+  "devDependencies": {
+    "puppeteer": "^26.3.0",
+    "sharp": "^0.35.6"
+  },
+  "allowScripts": {
+    "puppeteer@26.3.0": true
   }
 }

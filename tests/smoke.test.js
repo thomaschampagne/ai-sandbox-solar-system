@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import puppeteer from 'puppeteer';
+import { createServer } from '../tools/serve.mjs';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = fileURLToPath(new URL('../', import.meta.url));
+
+export async function startServer() {
+  const server = createServer(ROOT);
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  return { server, origin: `http://127.0.0.1:${server.address().port}` };
+}
+
+export async function newPage(browser) {
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1280, height: 720 }); // desktop-ish: detectProfile → full set
+  const errors = [];
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('pageerror', e => errors.push(String(e)));
+  page.errors = errors;
+  return page;
+}
+
+let browser, srv;
+test.before(async () => {
+  srv = await startServer();
+  browser = await puppeteer.launch({ args: ['--no-sandbox', '--enable-unsafe-swiftshader'] });
+});
+test.after(async () => { await browser.close(); srv.server.close(); });
+
+test('page loads, renders non-blank frame, zero errors, debug overlay works', async () => {
+  const page = await newPage(browser);
+  await page.goto(`${srv.origin}/index.html?debug=1`);
+  await page.waitForFunction('window.solarSystem && window.solarSystem.ready', { timeout: 20000 });
+  await page.waitForFunction('window.solarSystem.getState().fps > 0', { timeout: 10000 });
+  const shot = await page.screenshot();
+  assert.ok(shot.length > 8000, `frame looks blank (${shot.length} bytes; blank baseline ≈ 4.3 KB)`);
+  const overlay = await page.$eval('#debug', el => el.textContent);
+  assert.match(overlay, /FPS/);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
