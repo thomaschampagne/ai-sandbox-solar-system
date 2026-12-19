@@ -259,3 +259,29 @@ test('phone-ergonomics static assertions', async () => {
   assert.match(css, /clamp\(/);
   assert.match(html, /viewport-fit=cover/);
 });
+
+test('loader stacking pin: above selector chrome, below resume/fallback', async () => {
+  const fs = await import('node:fs');
+  const css = fs.readFileSync(new URL('../css/style.css', import.meta.url), 'utf8');
+  // Resolved z-index of a selector's own rule; absent rule/declaration = auto,
+  // which orders as 0 among positioned siblings (painted in DOM order).
+  const zIndex = (selector) => {
+    const m = new RegExp(`${selector}\\s*\\{[^}]*z-index:\\s*(-?\\d+)`).exec(css);
+    return m ? Number(m[1]) : 0;
+  };
+  // Pinned paint order inside #ui (Task 3 fix round): #loader/#selector/
+  // #selector-toggle/#resume/#fallback are all positioned siblings, so without
+  // explicit z-indices they paint in DOM order — the selector chrome (appended
+  // AFTER #loader by initUI) would cover the opaque loader for the whole
+  // loading window. #loader therefore needs a POSITIVE z-index to win over the
+  // z-auto siblings; resume/fallback can appear while the loader is still in
+  // the stacking (hideLoader() holds it ~600 ms for the fade-out, and both
+  // show paths — ?fallback/capability failure and pre-first-frame context loss
+  // — call hideLoader/showResume together), so they must outrank the loader.
+  assert.ok(zIndex('#loader') > 0,
+    `#loader needs a positive z-index to paint above z-auto siblings (got ${zIndex('#loader')})`);
+  assert.ok(zIndex('#resume') > zIndex('#loader'),
+    `#resume must stack above #loader (got resume=${zIndex('#resume')}, loader=${zIndex('#loader')})`);
+  assert.ok(zIndex('#fallback') > zIndex('#loader'),
+    `#fallback must stack above #loader (got fallback=${zIndex('#fallback')}, loader=${zIndex('#loader')})`);
+});

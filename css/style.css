@@ -103,6 +103,11 @@ body {
    --------------------------------------------------------------------------- */
 
 #loader {
+  /* Pinned stacking (Task 3 fix round): the opaque loader must paint above
+     the z-auto selector chrome appended after it, or the rail/toggle cover
+     the loader for the whole loading window. resume/fallback outrank it with
+     z-index 2 — their show paths overlap this loader's 600 ms fade-out. */
+  z-index: 1;
   place-content: center;
   justify-items: center;
   gap: 18px;
@@ -327,6 +332,9 @@ body {
    --------------------------------------------------------------------------- */
 
 #resume {
+  z-index: 2; /* above #loader (z-index 1): showResume can fire while the
+                 loader is still in the stacking (context loss before the
+                 first rendered frame) */
   background: rgba(0, 0, 0, 0.55);
 }
 
@@ -346,6 +354,9 @@ body {
 }
 
 #fallback {
+  z-index: 2; /* above #loader: the ?fallback / capability-failure path calls
+                 hideLoader() + showFallback() together — the loader's 600 ms
+                 fade-out must not cover the card */
   background: radial-gradient(120% 120% at 50% 38%, #0b0e16 0%, #000 72%);
   padding: 24px;
 }
