@@ -48,7 +48,7 @@ test('real scene: sun + sky render, mobile set override works', async () => {
   await page.waitForFunction('window.solarSystem && window.solarSystem.ready', { timeout: 30000 });
   await new Promise(r => setTimeout(r, 2000));
   const st = await page.evaluate(() => window.solarSystem.getState());
-  assert.equal(st.bodyCount, 1);
+  assert.equal(st.bodyCount, 10); // T7: sun + 8 planets + moon
   assert.equal(st.texSet, 'full');
   assert.ok(page.errors.length === 0, page.errors.join('\n'));
   await page.close();
@@ -60,4 +60,25 @@ test('real scene: sun + sky render, mobile set override works', async () => {
   assert.equal(st2.texSet, 'mobile');
   assert.equal(page2.errors.length, 0, page2.errors.join('\n'));
   await page2.close();
+});
+
+test('all bodies render', async () => {
+  const page = await newPage(browser);
+  await page.goto(`${srv.origin}/index.html`);
+  await page.waitForFunction('window.solarSystem && window.solarSystem.ready', { timeout: 30000 });
+  await page.waitForFunction('window.solarSystem.getState().bodyCount === 10', { timeout: 10000 });
+  await new Promise(r => setTimeout(r, 1500));
+  assert.equal(page.errors.length, 0, page.errors.join('\n'));
+  await page.close();
+});
+
+test('failed texture falls back without errors', async () => {
+  const page = await newPage(browser);
+  await page.goto(`${srv.origin}/index.html?texfail=earth_daymap`);
+  await page.waitForFunction('window.solarSystem && window.solarSystem.ready', { timeout: 30000 });
+  await new Promise(r => setTimeout(r, 1500));
+  const st = await page.evaluate(() => window.solarSystem.getState());
+  assert.equal(st.bodyCount, 10);
+  assert.equal(page.errors.length, 0, page.errors.join('\n')); // fallback warns, never errors
+  await page.close();
 });

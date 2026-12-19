@@ -1,7 +1,10 @@
-// Entry point. T6: real scene — renderer + Milky Way skybox + starfield +
-// sun shader, quality-watchdog wiring, debug overlay, public test API.
-// The T1 feature guard, overlay format, and window.solarSystem shape stay.
+// Entry point. T7: real scene — renderer + Milky Way skybox + starfield +
+// sun shader + planets/moon/rings/belt/orbit lines + sim clock, plus the
+// quality watchdog, debug overlay, and public test API. The T1 feature
+// guard, overlay format, and window.solarSystem shape stay.
 import { parseOverrides, detectProfile, applyOverrides, createWatchdog } from './quality.js';
+import { SCALE } from './data.js';
+import { createSimClock } from './sim.js';
 
 const canvas = document.getElementById('scene');
 const debugEl = document.getElementById('debug');
@@ -40,8 +43,10 @@ async function start(THREE) {
 
   // --- scene ----------------------------------------------------------------
   const [{ createSceneRoot, makeSkybox, loadTexture, pixelRatioFor },
-    { createStarfield }, { createSun }] = await Promise.all([
+    { createStarfield }, { createSun },
+    { createBodies }, { createBelt, beltCountFor }, { createOrbitLines }] = await Promise.all([
     import('./scene.js'), import('./starfield.js'), import('./sun.js'),
+    import('./planets.js'), import('./belt.js'), import('./orbits.js'),
   ]);
 
   const root = createSceneRoot({ canvas, profile, overrides });
@@ -70,6 +75,33 @@ async function start(THREE) {
   const starfield = createStarfield({ scene, tier: profile.tier, texSet: profile.texSet, skybox });
   const sun = createSun({ scene, texSet: profile.texSet, texture: sunTexture });
 
+  // --- planets, belt, orbit lines (T7) ---------------------------------------
+  // Label container for orbits.js's DOM labels. Minimal placeholder styling
+  // until T10 pins .orbit-label: keeps unstyled labels out of flow and
+  // pointer-transparent.
+  const labelRoot = document.createElement('div');
+  labelRoot.id = 'labels';
+  labelRoot.style.cssText = 'position:fixed;inset:0;pointer-events:none;overflow:hidden;';
+  document.getElementById('ui').appendChild(labelRoot);
+
+  const bodies = createBodies({
+    scene,
+    texSet: profile.texSet,
+    tier: profile.tier,
+    camera: root.camera,          // reserved for interface stability
+    forceFail: overrides.texfail, // ?texfail= hook: planets own the fallbacks
+  });
+  const belt = createBelt({ count: beltCountFor(profile.tier) });
+  scene.add(belt.mesh);
+  // `bodies` (the createBodies result) carries getPosition, which is what
+  // the orbit lines/labels need for live body positions.
+  const orbits = createOrbitLines({ scene, labelRoot, bodies });
+
+  // T9's director injects this as getBodyPosition; it resolves every name a
+  // later task references — planets, moon (composed with Earth), 'sun'
+  // (world origin).
+  const getBodyPosition = bodies.getPosition;
+
   // --- public API ------------------------------------------------------------
   const state = {
     fps: 0,
@@ -77,8 +109,8 @@ async function start(THREE) {
     texSet: profile.texSet,
     mode: 'free',  // T9's director takes over mode/focus
     focus: null,
-    simDays: 0,    // T7's sim clock takes over
-    bodyCount: 1,  // the sun only, until T7
+    simDays: 0,    // accumulated by the sim clock below
+    bodyCount: 1 + bodies.bodies.size, // sun + 8 planets + moon = 10
     postfx: false, // T8's composer takes over
   };
   // ready resolves truthy after the first rendered frame: the smoke harness's
@@ -108,8 +140,11 @@ async function start(THREE) {
   if (debugOn) refreshOverlay();
 
   // --- render loop ---------------------------------------------------------------
-  // FPS is an EMA of per-second frame rates, published ~1×/s. The dt clamp is
-  // inline here; createSimClock replaces it in T7.
+  // FPS is an EMA of per-second frame rates, published ~1×/s. Simulation
+  // time comes from sim.js's clock: tick() clamps raw deltas to
+  // SCALE.maxDtSeconds (a hidden tab can never cause a sim-time jump) and
+  // scales by the days-per-second factor.
+  const simClock = createSimClock({ now: () => performance.now() });
   let rafId = null;
   let lastTime = performance.now();
   let fps = 0;
@@ -122,7 +157,6 @@ async function start(THREE) {
     rafId = requestAnimationFrame(frame);
     const rawDt = (now - lastTime) / 1000;
     lastTime = now;
-    const dt = Math.min(rawDt, 0.1);
 
     seconds += rawDt;
     frames += 1;
@@ -136,6 +170,12 @@ async function start(THREE) {
       if (debugOn) refreshOverlay();
     }
 
+    // Clamped simulation step (days), and the same clamp expressed in
+    // seconds for the update() paths and the watchdog.
+    const simDays = simClock.tick();
+    const dt = simDays / SCALE.timeScaleDaysPerSecond;
+    state.simDays += simDays;
+
     // Sample every frame with the same fps value the overlay shows. The
     // pre-publication transient (~1 s) is skipped so boot-time fps=0 cannot
     // masquerade as a downgrade streak.
@@ -143,6 +183,9 @@ async function start(THREE) {
 
     starfield.update(dt);
     sun.update(dt);
+    for (const body of bodies.bodies.values()) body.update(dt, state.simDays);
+    belt.update(dt);
+    orbits.update(root.camera, state.simDays, true); // T9: mode === 'free'
     root.render();
 
     if (!readyMarked) {
