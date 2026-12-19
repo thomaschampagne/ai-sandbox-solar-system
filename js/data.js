@@ -41,7 +41,7 @@ export const BODIES = {
     radius: 8,
     orbit: null,
     rotation: { periodSeconds: 60, tiltDeg: 0, retrograde: false },
-    textures: { surface: true },
+    textures: { sun: true },
     atmosphere: null,
     accentHex: 0xffc46b,
   },
