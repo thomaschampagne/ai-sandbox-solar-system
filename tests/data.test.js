@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { SCALE, BODIES, PLANET_ORDER, TEXTURE_FILES, texturePath, buildCardData, COPY } from '../js/data.js';
 
 test('every body has a complete config', () => {
@@ -31,6 +32,17 @@ test('scale table matches the design', () => {
   assert.equal(BODIES.uranus.rotation.tiltDeg, 97.8);
 });
 
+test('sun pick-sphere stays inside the inner system (guard)', () => {
+  const src = fs.readFileSync(new URL('../js/planets.js', import.meta.url), 'utf8');
+  assert.match(src, /SUN_HIT_RADIUS = 10\b/);
+  // The screen-space negative tap (empty space near the Sun releases focus) is
+  // deliberately not tested — perspective makes it ambiguous. This guard pins
+  // the ruling instead: the pick sphere covers the visible disc with touch
+  // margin but stays strictly inside Mercury's orbit.
+  assert.ok(BODIES.sun.radius <= 10 && 10 < BODIES.mercury.orbit.distance,
+    `sun.radius = ${BODIES.sun.radius}, mercury orbit = ${BODIES.mercury.orbit.distance}`);
+});
+
 test('texturePath resolves both sets', () => {
   assert.equal(texturePath('earth_daymap', 'full'), 'assets/textures/earth_daymap_4096.jpg');
   assert.equal(texturePath('earth_daymap', 'mobile'), 'assets/textures-mobile/earth_daymap_2048.jpg');
@@ -54,6 +66,7 @@ test('card data complete for all ten bodies', () => {
     assert.equal(labels.size, c.stats.length, `${n}: duplicate stat labels`);
     assert.ok(c.keyStats.length >= 2 && c.keyStats.length <= 3,
       `${n}: keyStats.length = ${c.keyStats.length}`);
+    assert.equal(c.keyStats[0][0], 'Diameter', `${n}: first keyStats label`);
     for (const [label, value] of c.keyStats) {
       assert.ok(c.stats.some(([l, v]) => l === label && v === value),
         `${n}: keyStats pair [${label}, ${value}] missing from stats`);

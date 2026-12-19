@@ -27,6 +27,7 @@ const CLOUD_SPIN_FACTOR = 1.15;  // clouds drift at ×1.15 the surface rate
 const ATMO_SCALE = 1.045;        // atmosphere rim shell radius multiplier
 const HIT_RADIUS_FACTOR = 2.2;   // hit sphere radius = max(radius × 2.2, 0.9)
 const HIT_RADIUS_MIN = 0.9;
+const SUN_HIT_RADIUS = 10; // ruling 2026-12-19: visible disc 8 + touch margin, capped below Mercury's orbit (16)
 
 // The Sun sits at the world origin for the whole exhibit (sun.js's group,
 // the point light); shaders take it as a shared uniform instead of
@@ -283,7 +284,8 @@ function makeInvisibleTexture() {
  *            hitTargets: THREE.Mesh[]}}
  *   The Map holds the 9 orbiting bodies (8 planets + Moon); the Sun is
  *   sun.js's — getPosition still resolves 'sun' (world origin) so every
- *   name a later task references works.
+ *   name a later task references works. `hitTargets` holds 10 meshes:
+ *   the Sun's pick sphere (added after the loop) + one per orbiting body.
  */
 export function createBodies({ scene, texSet, tier, camera, forceFail }) {
   const group = new THREE.Group();
@@ -328,7 +330,7 @@ export function createBodies({ scene, texSet, tier, camera, forceFail }) {
   }
 
   for (const [name, def] of Object.entries(BODIES)) {
-    if (def.orbit === null) continue; // the Sun: sun.js owns its visuals
+    if (def.orbit === null) continue; // the Sun: sun.js owns its visuals; its pick sphere is added below the loop
 
     const radius = def.radius;
     const isEarth = def.kind === 'earth';
@@ -454,6 +456,18 @@ export function createBodies({ scene, texSet, tier, camera, forceFail }) {
     bodies.set(name, { object3D: bodyGroup, update });
     group.add(bodyGroup);
   }
+
+  // The Sun's pick sphere (owner request 2026-12-19: the Sun is selectable).
+  // sun.js still owns the Sun's VISUALS; this is input geometry only — the
+  // same invisible-mesh pattern as the planets (r187 raycasts invisible
+  // objects; zero render cost). Radius ruled at 10: disc 8 + margin, and
+  // strictly inside Mercury's orbit (16) so inner-space taps keep releasing.
+  const sunHit = new THREE.Mesh(hitGeometry, hitMaterial);
+  sunHit.scale.setScalar(SUN_HIT_RADIUS);
+  sunHit.visible = false;
+  sunHit.userData.bodyName = 'sun';
+  group.add(sunHit); // group sits at the world origin
+  hitTargets.push(sunHit);
 
   /**
    * Resolve a body's current world position into `out` (Vector3-like).

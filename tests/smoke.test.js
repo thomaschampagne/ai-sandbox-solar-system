@@ -147,6 +147,24 @@ test('flyTo shows info card', async () => {
   await page.close();
 });
 
+test('tap on the Sun flies to it', async () => {
+  const page = await newPage(browser);
+  await page.goto(`${srv.origin}/index.html`); // default URL: the tour plays
+  await page.waitForFunction('window.solarSystem && window.solarSystem.ready', { timeout: 30000 });
+  // The establishing shot holds the camera at [0, 55, 120] targeting the
+  // origin (~4–12 s after boot), and the shot transition to the Sun keeps
+  // the origin centered. 6 s inside that dwell, the screen-center ray passes
+  // ≥ 4 units from every planet hit-sphere (all planets hug the ecliptic,
+  // |y| ≤ ~2, while the ray is high until it reaches the origin) and can
+  // only intersect the Sun's pick sphere.
+  await new Promise(r => setTimeout(r, 6000));
+  await page.mouse.click(640, 360); // travel 0 px, < 400 ms → tap
+  await page.waitForFunction('window.solarSystem.getState().focus === "sun"', { timeout: 8000 });
+  await page.waitForFunction('document.querySelector("#info-card")?.textContent.includes("Sun")', { timeout: 8000 });
+  assert.equal(page.errors.length, 0, page.errors.join('\n'));
+  await page.close();
+});
+
 test('title card keeps 2–3 key-stat chips', async () => {
   const page = await newPage(browser);
   await page.goto(`${srv.origin}/index.html`);
