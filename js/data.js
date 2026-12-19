@@ -156,6 +156,9 @@ export const BODIES = {
 
 export const PLANET_ORDER = ['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune'];
 
+// The body selector's fixed order: Sun first, then the planets, then the Moon.
+export const SELECTOR_ORDER = ['sun', ...PLANET_ORDER, 'moon'];
+
 // ---------------------------------------------------------------------------
 // Texture manifest
 // ---------------------------------------------------------------------------
@@ -206,6 +209,8 @@ export const COPY = {
     resume: 'Resuming…',
     oldBrowser: 'This exhibit needs a newer browser to render in 3D. Please update your browser, or open it in a recent version of Chrome, Edge, Firefox, or Safari.',
     credits: 'Planetary and sky textures: Solar System Scope — solarsystemscope.com (CC BY 4.0). Earth normal/specular maps: three.js examples. Built with three.js (MIT).',
+    selectorLabel: 'Explore',
+    selectorAria: 'Visit a world',
   },
 
   // Moon counts verified against NASA/JPL (science.nasa.gov planet-moons

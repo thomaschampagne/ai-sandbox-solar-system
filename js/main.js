@@ -276,6 +276,14 @@ async function start(THREE, { ui, overrides }) {
     },
   });
 
+  // Task 3: selector row clicks — flyTo FIRST (it sets focus and leaves tour
+  // mode, so the takeover works mid-attract-tour); showInfoCard is
+  // idempotent with the frame loop's change-gated sync below.
+  ui.setBodySelectHandler((name) => {
+    director.flyTo(name);
+    ui.showInfoCard(name);
+  });
+
   // --- public API ------------------------------------------------------------
   const state = {
     fps: 0,
@@ -359,6 +367,7 @@ async function start(THREE, { ui, overrides }) {
   let lastMode = state.mode;
   let infoCardVisible = false;
   let infoCardFocus = null;
+  let lastSelectorFocus = null; // Task 3: change-gated selector-row sync
   // Cursor-idle bookkeeping (brief: 3 s no input → body.idle; re-armed on
   // any pointer activity). lastInputAt shares the rAF timestamp timeline.
   const CURSOR_IDLE_MS = 3000;
@@ -428,6 +437,13 @@ async function start(THREE, { ui, overrides }) {
     root.controls.enabled = director.mode === 'free';
     state.mode = director.mode;
     state.focus = director.state.focus;
+
+    // Task 3: the selector's active row follows focus — change-gated so the
+    // frame loop never writes to the DOM without a decision flipping.
+    if (state.focus !== lastSelectorFocus) {
+      lastSelectorFocus = state.focus;
+      ui.setActiveBody(state.focus);
+    }
 
     // T10 card sync (controller ruling 2): the info card is driven off focus
     // CHANGES plus mode transitions — show while a body is focused and the
@@ -586,6 +602,7 @@ async function start(THREE, { ui, overrides }) {
   function onPointerDown(e) {
     hadInput = true;
     noteInput();
+    ui.closeSelectorPanel(); // any canvas interaction closes the phone panel
     pointerDown = { id: e.pointerId, x: e.clientX, y: e.clientY, time: performance.now() };
   }
 
@@ -627,6 +644,9 @@ async function start(THREE, { ui, overrides }) {
 
   function onKeyDown(e) {
     if (e.key === 'Escape') {
+      // Task 3: an OPEN phone panel consumes the first Esc — the camera
+      // stays untouched (matchMedia-guarded inside closeSelectorPanel).
+      if (ui.closeSelectorPanel()) return;
       // DESIGN.md:131/143 — any user input immediately takes over control
       // (mid-shot cancel, no snap). Esc doubles as card-release in free mode;
       // feeding the raw-input flag makes the next director.update() run
@@ -667,6 +687,7 @@ async function start(THREE, { ui, overrides }) {
     window.removeEventListener('resize', onResize);
     document.removeEventListener('visibilitychange', onVisibilityChange);
     setHover(null); // clears the label class + the inline canvas cursor
+    ui.setBodySelectHandler(null); // no stale-director clicks during the re-boot gap
     ui.hideInfoCard(); // a tap during the lost episode must not leave a stale card
     ui.hideTitleCard();
     ui.setCursorIdle(false);

@@ -165,6 +165,70 @@ test('tap on the Sun flies to it', async () => {
   await page.close();
 });
 
+test('selector rail lists every body and row-click takes over', async () => {
+  const page = await newPage(browser);
+  await page.goto(`${srv.origin}/index.html`);
+  await page.waitForFunction('window.solarSystem && window.solarSystem.ready', { timeout: 30000 });
+  // Desktop: the rail is visible, the phone toggle is not.
+  assert.equal(await page.$eval('#selector', el => getComputedStyle(el).display !== 'none'), true);
+  const names = await page.$$eval('#selector .selector-name', els => els.map(el => el.textContent));
+  assert.equal(names.length, 10);
+  assert.equal(names[0], 'Sun');
+  assert.equal(names[names.length - 1], 'Moon');
+  assert.equal(await page.$eval('#selector-toggle', el => getComputedStyle(el).display), 'none');
+  // Pointer-events discipline: #ui stays transparent; the selector is the
+  // sole sanctioned exception (controller ruling 1).
+  const pointerEvents = await page.evaluate(() => ({
+    ui: getComputedStyle(document.querySelector('#ui')).pointerEvents,
+    selector: getComputedStyle(document.querySelector('#selector')).pointerEvents,
+  }));
+  assert.equal(pointerEvents.ui, 'none');
+  assert.equal(pointerEvents.selector, 'auto');
+  // Mid-tour: the row click takes over the camera (flyTo leaves tour mode).
+  await page.click('#selector [data-body="earth"]');
+  await page.waitForFunction('window.solarSystem.getState().focus === "earth"', { timeout: 8000 });
+  await page.waitForFunction('document.querySelector("#info-card")?.textContent.includes("Earth")', { timeout: 8000 });
+  // The active class lands via the frame loop's change-gated sync — a race
+  // if read immediately after the click.
+  await page.waitForFunction('document.querySelector(\'[data-body="earth"]\').classList.contains("active")', { timeout: 5000 });
+  assert.equal(page.errors.length, 0, page.errors.join('\n'));
+  await page.close();
+});
+
+test('phone: toggle opens the panel, rows select, Esc consumes first', async () => {
+  const page = await newPage(browser);
+  await page.setViewport({ width: 375, height: 667 }); // BEFORE goto: the profile reads the viewport
+  await page.goto(`${srv.origin}/index.html`);
+  await page.waitForFunction('window.solarSystem && window.solarSystem.ready', { timeout: 30000 });
+  // Phone: the rail hides behind the toggle …
+  assert.equal(await page.$eval('#selector', el => getComputedStyle(el).display), 'none');
+  const toggle = await page.$eval('#selector-toggle', el => {
+    const box = el.getBoundingClientRect();
+    return { display: getComputedStyle(el).display, width: box.width, height: box.height };
+  });
+  assert.notEqual(toggle.display, 'none');
+  // … whose box honours the ≥ 44 px tap-target pin (DESIGN.md).
+  assert.ok(toggle.width >= 44 && toggle.height >= 44,
+    `toggle box ${toggle.width}×${toggle.height} < 44×44`);
+  // Toggle opens the panel.
+  await page.click('#selector-toggle');
+  assert.equal(await page.$eval('#selector', el => el.classList.contains('panel-open')), true);
+  assert.equal(await page.$eval('#selector-toggle', el => el.getAttribute('aria-expanded')), 'true');
+  // The first Esc consumes the open panel — the camera stays untouched.
+  await page.keyboard.press('Escape');
+  assert.equal(await page.$eval('#selector', el => el.classList.contains('panel-open')), false);
+  const st = await page.evaluate(() => window.solarSystem.getState());
+  assert.ok(['intro', 'tour'].includes(st.mode), `mode = ${st.mode}`);
+  // A row click closes the panel and takes over the camera.
+  await page.click('#selector-toggle');
+  await page.click('#selector [data-body="mars"]');
+  assert.equal(await page.$eval('#selector', el => el.classList.contains('panel-open')), false);
+  await page.waitForFunction('window.solarSystem.getState().focus === "mars"', { timeout: 8000 });
+  await page.waitForFunction('document.querySelector("#info-card")?.textContent.includes("Mars")', { timeout: 8000 });
+  assert.equal(page.errors.length, 0, page.errors.join('\n'));
+  await page.close();
+});
+
 test('title card keeps 2–3 key-stat chips', async () => {
   const page = await newPage(browser);
   await page.goto(`${srv.origin}/index.html`);

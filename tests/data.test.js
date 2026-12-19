@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { SCALE, BODIES, PLANET_ORDER, TEXTURE_FILES, texturePath, buildCardData, COPY } from '../js/data.js';
+import { SCALE, BODIES, PLANET_ORDER, SELECTOR_ORDER, TEXTURE_FILES, texturePath, buildCardData, COPY } from '../js/data.js';
 
 test('every body has a complete config', () => {
   for (const [id, b] of Object.entries(BODIES)) {
@@ -83,5 +83,12 @@ test('hint copy covers every world', () => {
 });
 
 test('copy ui strings exist', () => {
-  for (const k of ['title', 'loader', 'hintTouch', 'hintText', 'credits', 'oldBrowser', 'resume']) assert.ok(COPY.ui[k], k);
+  for (const k of ['title', 'loader', 'hintTouch', 'hintText', 'credits', 'oldBrowser', 'resume', 'selectorLabel', 'selectorAria']) assert.ok(COPY.ui[k], k);
+});
+
+test('selector order covers every body once', () => {
+  assert.deepEqual(SELECTOR_ORDER,
+    ['sun', 'mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'moon']);
+  assert.equal(SELECTOR_ORDER.length, 10);
+  for (const name of SELECTOR_ORDER) assert.ok(Object.hasOwn(BODIES, name), name);
 });

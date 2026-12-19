@@ -1,21 +1,20 @@
 /**
  * js/ui.js — the exhibit's DOM chrome: loader overlay, tour title card,
- * focus info card, hint pill, credit line, resume overlay, and the
- * old-browser fallback card.
+ * focus info card, hint pill, credit line, body selector (rail + phone
+ * toggle), resume overlay, and the old-browser fallback card.
  *
  * Purity contract: the module top level is DOM-free — `node --test` imports
  * this file directly (shouldShowFallback must stay callable in node). Every
  * element is created inside initUI(), which main.js calls once with the
  * #ui root and the COPY block.
  *
- * Pointer-events discipline (controller ruling 1): #ui and every child built
- * here stay pointer-transparent (css/style.css sets `pointer-events: none`
- * on #ui and .orbit-label; nothing here ever sets `auto`). The canvas must
- * receive every pointer event — OrbitControls, the raw takeover listeners,
- * and T11's future raycasting all depend on it. (Exhibit expansion: Task 3
- * adds the body selector as the sole sanctioned exception — its rail/panel/
- * toggle controls set `pointer-events: auto` in CSS; the canvas still
- * receives every pointer event everywhere else.)
+ * Pointer-events discipline (controller ruling 1, refined by Task 3): #ui
+ * children stay pointer-transparent EXCEPT the selector's own controls —
+ * rail/panel/toggle set `pointer-events: auto` in CSS; the canvas receives
+ * every pointer event outside those controls (OrbitControls, the raw
+ * takeover listeners, and T11's future raycasting all depend on it;
+ * css/style.css sets `pointer-events: none` on #ui and .orbit-label, and no
+ * element built here ever sets `auto` itself).
  *
  * All user-facing copy arrives via `copy` (js/data.js COPY) — no hardcoded
  * strings live in this file. buildCardData() hands out COPY's stats/keyStats
@@ -24,7 +23,7 @@
  * `keyStats` as chips (2–3, DESIGN.md pin).
  */
 
-import { buildCardData } from './data.js';
+import { buildCardData, BODIES, SELECTOR_ORDER } from './data.js';
 
 // ---------------------------------------------------------------------------
 // Pure, DOM-free export
@@ -150,11 +149,67 @@ export function initUI({ root, copy }) {
   fallbackCard.appendChild(make('div', 'fallback-message', ui.oldBrowser));
   fallback.appendChild(fallbackCard);
 
-  root.append(loader, titleCard, infoCard, hint, credits, resume, fallback);
+  // --- body selector (desktop right-edge rail / phone toggle panel) -----------
+  // nav#selector holds one li > button.selector-row per SELECTOR_ORDER entry
+  // (accent dot + display name); the phone-only #selector-toggle opens/closes
+  // it via the panel-open class. Row clicks are wired once at build time to
+  // the handler main.js registers through setBodySelectHandler.
+  const selector = make('nav');
+  selector.id = 'selector';
+  selector.setAttribute('aria-label', ui.selectorAria);
+  const selectorList = make('ul', 'selector-list');
+  const rowByName = new Map();
+  for (const name of SELECTOR_ORDER) {
+    const item = make('li');
+    const row = make('button', 'selector-row');
+    row.type = 'button';
+    row.dataset.body = name;
+    const dot = make('span', 'selector-dot');
+    dot.style.background = accentCss(BODIES[name].accentHex);
+    row.appendChild(dot);
+    row.appendChild(make('span', 'selector-name', BODIES[name].displayName));
+    item.appendChild(row);
+    selectorList.appendChild(item);
+    rowByName.set(name, row);
+    row.addEventListener('click', () => {
+      selectHandler?.(name);
+      closeSelectorPanel();
+    });
+  }
+  selector.appendChild(selectorList);
+
+  const selectorToggle = make('button', null, ui.selectorLabel);
+  selectorToggle.id = 'selector-toggle';
+  selectorToggle.type = 'button';
+  selectorToggle.setAttribute('aria-expanded', 'false');
+  selectorToggle.setAttribute('aria-controls', 'selector');
+  // Opening never happens on desktop — the toggle is display:none there,
+  // so this listener is only reachable inside the phone media query.
+  selectorToggle.addEventListener('click', () => {
+    const open = selector.classList.toggle('panel-open');
+    selectorToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+
+  root.append(loader, titleCard, infoCard, hint, credits, selector, selectorToggle, resume, fallback);
 
   // --- state -------------------------------------------------------------------
   let loaderDone = false;
   let hintFadeTimer = null;
+  let selectHandler = null; // set by main.js via setBodySelectHandler
+  let activeRow = null;     // the row currently carrying .active (null = none)
+
+  /**
+   * Close the phone panel if it is open. Returns true when it actually
+   * closed (main.js lets an open panel consume the first Esc with this);
+   * false on desktop — the matchMedia guard — or when nothing was open.
+   */
+  function closeSelectorPanel() {
+    if (!matchMedia('(max-width: 700px)').matches) return false;
+    if (!selector.classList.contains('panel-open')) return false;
+    selector.classList.remove('panel-open');
+    selectorToggle.setAttribute('aria-expanded', 'false');
+    return true;
+  }
 
   // --- API ---------------------------------------------------------------------
   return {
@@ -223,5 +278,34 @@ export function initUI({ root, copy }) {
 
     /** Full-screen old-browser card; main.js hides the loader around it. */
     showFallback() { fallback.hidden = false; },
+
+    /**
+     * Register the selector row-click handler: fn(name: string) — or null to
+     * clear it (teardown does, so a stale director can never be clicked
+     * during the re-boot gap). Row clicks always close the phone panel
+     * after invoking the handler.
+     */
+    setBodySelectHandler(fn) { selectHandler = fn ?? null; },
+
+    /**
+     * Highlight the selector row for `name` (null clears every row). No DOM
+     * writes when the requested row already holds the state — main.js gates
+     * the call on focus changes, and this gate keeps it idempotent.
+     */
+    setActiveBody(name) {
+      const row = name !== null ? (rowByName.get(name) ?? null) : null;
+      if (row === activeRow) return;
+      if (activeRow !== null) {
+        activeRow.classList.remove('active');
+        activeRow.removeAttribute('aria-current');
+      }
+      if (row !== null) {
+        row.classList.add('active');
+        row.setAttribute('aria-current', 'true');
+      }
+      activeRow = row;
+    },
+
+    closeSelectorPanel,
   };
 }

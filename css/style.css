@@ -1,6 +1,7 @@
 /**
  * css/style.css — the exhibit's chrome: loader, title/info cards, hint pill,
- * credit line, resume overlay, fallback card, orbit labels, typography.
+ * credit line, body selector (rail/panel/toggle), resume overlay, fallback
+ * card, orbit labels, typography.
  *
  * Pinned invariants (smoke-tested):
  *  - #scene { touch-action: none }
@@ -13,13 +14,12 @@
  *  - body.idle { cursor: none }
  *  - .orbit-label styling; cards animate opacity/transform over ~400 ms
  *
- * Pointer-events discipline (controller ruling 1): #ui and everything inside
- * it (including .orbit-label) stay pointer-transparent — the canvas must
- * receive every pointer event for OrbitControls, the raw takeover listeners,
- * and T11's future raycasting. (Exhibit expansion: Task 3 adds the body
- * selector as the sole sanctioned exception — its rail/panel/toggle controls
- * set `pointer-events: auto`; the canvas keeps every pointer event
- * everywhere else.)
+ * Pointer-events discipline (controller ruling 1, refined by Task 3): #ui
+ * children stay pointer-transparent EXCEPT the selector's own controls —
+ * rail/panel/toggle set `pointer-events: auto`; the canvas receives every
+ * pointer event outside those controls (OrbitControls, the raw takeover
+ * listeners, and T11's future raycasting all depend on it; #ui and
+ * .orbit-label stay `pointer-events: none`).
  */
 
 /* The `hidden` attribute must win over author display values (the loader is
@@ -55,8 +55,9 @@ body {
   touch-action: none;
 }
 
-/* Every overlay child is pointer-transparent by inheritance; nothing inside
-   #ui may ever set pointer-events: auto. */
+/* #ui is pointer-transparent and its children inherit that — the body
+   selector's controls are the sole exception (Task 3; see the selector
+   section below). */
 #ui {
   position: fixed;
   inset: 0;
@@ -398,6 +399,84 @@ body {
 }
 
 /* ---------------------------------------------------------------------------
+   Body selector — desktop right-edge rail, phone toggle panel (Task 3)
+   --------------------------------------------------------------------------- */
+
+/* The sanctioned pointer-events exception (controller ruling 1): the
+   selector's own controls are the only #ui children that receive pointer
+   events; everything else stays transparent to the canvas. */
+#selector {
+  position: absolute;
+  pointer-events: auto;
+  background: var(--panel);
+  border: 1px solid var(--panel-edge);
+  border-radius: 12px;
+}
+
+/* Desktop: a fixed rail hugging the right edge, vertically centered. The
+   info card's gutter clears it — the rail owns the right edge. */
+@media (min-width: 701px) {
+  #selector {
+    right: clamp(10px, 1.6vw, 20px);
+    top: 50%;
+    translate: 0 -50%;
+    max-height: calc(100dvh - 120px);
+    overflow-y: auto;
+  }
+
+  .info-card {
+    right: calc(clamp(16px, 3vw, 48px) + 172px);
+  }
+}
+
+.selector-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  display: grid;
+  gap: 2px;
+}
+
+.selector-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  background: none;
+  border: 0;
+  color: var(--ink-dim);
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.selector-row:hover {
+  color: var(--ink);
+  background: rgba(245, 239, 230, 0.06);
+}
+
+.selector-row.active {
+  color: var(--ink);
+  background: rgba(245, 239, 230, 0.10);
+}
+
+.selector-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+/* The toggle is phone-only — desktop shows the always-visible rail. */
+#selector-toggle {
+  display: none;
+}
+
+/* ---------------------------------------------------------------------------
    Phone ergonomics
    --------------------------------------------------------------------------- */
 
@@ -435,6 +514,43 @@ body {
 
   #credits {
     max-width: calc(100vw - 24px);
+  }
+
+  /* Selector: the rail folds away; the toggle pill opens it as a panel. */
+  #selector {
+    display: none;
+  }
+
+  #selector.panel-open {
+    display: block;
+    position: absolute;
+    top: calc(60px + env(safe-area-inset-top, 0px));
+    right: 12px;
+    max-height: 60dvh;
+    overflow-y: auto;
+  }
+
+  .selector-row {
+    min-height: 44px; /* ≥ 44 px tap-target pin (DESIGN.md) */
+  }
+
+  #selector-toggle {
+    display: block;
+    position: absolute;
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    right: 12px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 14px;
+    pointer-events: auto; /* the selector exception extends to the toggle */
+    background: var(--panel);
+    border: 1px solid var(--panel-edge);
+    border-radius: 999px;
+    color: var(--ink-dim);
+    font-size: 12px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    cursor: pointer;
   }
 }
 
