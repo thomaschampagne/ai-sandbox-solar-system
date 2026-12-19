@@ -3,14 +3,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/",
-    "serve": "node tools/serve.mjs 8181",
-    "build:assets": "node tools/build-assets.mjs"
+    "test": "bun test --timeout 300000 tests/",
+    "serve": "bun tools/serve.mjs 8181",
+    "build:assets": "bun tools/build-assets.mjs"
   },
   "devDependencies": {
     "puppeteer": "^26.3.0",
     "sharp": "^0.35.6"
   },
+  "trustedDependencies": [
+    "puppeteer"
+  ],
   "allowScripts": {
     "puppeteer@26.3.0": true
   }
