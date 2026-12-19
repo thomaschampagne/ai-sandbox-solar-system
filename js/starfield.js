@@ -153,7 +153,7 @@ function buildStarGeometry(count) {
  *   `texSet` is accepted for interface stability; star density is tier-driven.
  *   `skybox` (optional) gets the slow yaw drift each update().
  * @returns {{update(dtSeconds: number): void, setTier(tier: string): void,
- *            driftSpeed: number}}
+ *            setPixelRatio(ratio: number): void, driftSpeed: number}}
  */
 export function createStarfield({ scene, tier, texSet, skybox }) {
   let starCount = starCountFor(tier);
@@ -304,5 +304,13 @@ export function createStarfield({ scene, tier, texSet, skybox }) {
     }
   }
 
-  return { update, setTier, driftSpeed: DRIFT_SPEED };
+  // Refresh the star point-size scale from the renderer's live pixel ratio.
+  // main.js calls this in the tier path right after renderer.setPixelRatio():
+  // the boot-time window.devicePixelRatio default drifts from the capped tier
+  // ratio, so star point sizes would otherwise mismatch after a watchdog step.
+  function setPixelRatio(ratio) {
+    starMaterial.uniforms.uPixelRatio.value = ratio;
+  }
+
+  return { update, setTier, setPixelRatio, driftSpeed: DRIFT_SPEED };
 }

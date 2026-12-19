@@ -317,6 +317,7 @@ async function start(THREE, { ui, overrides }) {
     onTier(newTier) {
       state.tier = newTier;
       renderer.setPixelRatio(pixelRatioFor(newTier, profile.texSet));
+      starfield.setPixelRatio(renderer.getPixelRatio()); // keep star point sizes on the tier's capped pixel ratio
       starfield.setTier(newTier);
       postfx.setTier(newTier); // T8: bloom resolution/strength + grain follow the tier
       if (debugOn) refreshOverlay();

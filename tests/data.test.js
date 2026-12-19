@@ -38,6 +38,13 @@ test('texturePath resolves both sets', () => {
   for (const [k, v] of Object.entries(TEXTURE_FILES)) assert.ok(v.full && v.mobile, k);
 });
 
+test('every BODIES texture key resolves in TEXTURE_FILES (16-name vocabulary)', () => {
+  for (const b of Object.values(BODIES))
+    for (const k of Object.keys(b.textures))
+      assert.ok(Object.hasOwn(TEXTURE_FILES, k), `${b.name}: "${k}" not in manifest`);
+  assert.equal(Object.keys(TEXTURE_FILES).length, 16); // binding vocabulary: 15 body textures + milkyway
+});
+
 test('card data complete for all planets', () => {
   for (const n of PLANET_ORDER) {
     const c = buildCardData(n);

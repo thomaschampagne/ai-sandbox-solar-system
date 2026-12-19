@@ -27,7 +27,7 @@ test.before(async () => {
   srv = await startServer();
   browser = await puppeteer.launch({ args: ['--no-sandbox', '--enable-unsafe-swiftshader'] });
 });
-test.after(async () => { await browser.close(); srv.server.close(); });
+test.after(async () => { await browser?.close(); srv?.server.close(); });
 
 test('page loads, renders non-blank frame, zero errors, debug overlay works', async () => {
   const page = await newPage(browser);

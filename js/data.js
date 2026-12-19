@@ -28,8 +28,9 @@ export const SCALE = {
 // Radii/distances are the compressed scene-unit scale table; orbital periods
 // and inclinations keep true relative values. phase0 values are distinct fixed
 // radians (0.4–5.9) so no two planets line up at t=0. Rotation periods are
-// artistically decoupled from orbital time but keep the true spin ordering
-// (Jupiter fastest … Venus slowest + retrograde). Axial tilts are real;
+// artistically decoupled from orbital time — and from true physical day
+// lengths — chosen for readable, varied spin, not exact spin ordering.
+// Axial tilts are real;
 // Venus is listed as 2.6° with `retrograde: true` (the 177.4° flip is carried
 // by the retrograde flag, so the rendered spin reads correctly).
 

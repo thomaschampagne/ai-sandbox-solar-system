@@ -34,7 +34,7 @@ test.before(async () => {
   srv = await startServer();
   browser = await puppeteer.launch({ args: ['--no-sandbox', '--enable-unsafe-swiftshader'] });
 });
-test.after(async () => { await browser.close(); srv.server.close(); });
+test.after(async () => { await browser?.close(); srv?.server.close(); });
 
 test('context loss recovers to a rendered scene', async () => {
   const page = await newPage(browser);
