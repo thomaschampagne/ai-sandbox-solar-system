@@ -17,19 +17,23 @@ const SUN_RADIUS = BODIES.sun.radius; // 8 scene units
 const SPIN_RADIANS_PER_SECOND = (Math.PI * 2) / BODIES.sun.rotation.periodSeconds;
 
 // Surface brightness multiplier: keeps the disc above the bloom threshold
-// (0.85, T8) so the Sun and corona — not the planets — drive the bloom.
-const SURFACE_INTENSITY = 1.9;
+// (0.85, T8) so the Sun and corona — not the planets — drive the bloom,
+// while leaving headroom for granulation contrast after ACES (owner report
+// 2026-12-19: 1.9 washed the disc into a flat white blob).
+const SURFACE_INTENSITY = 1.45;
 
 /**
- * Corona layers, inner → outer. The halo peak alpha (≈ strength × 1.26 at
- * the limb) stays above the bloom threshold (0.85, T8) for the inner two
+ * Corona layers, inner → outer. The halo peak alpha (≈ strength × 1.49 at
+ * d≈0.35) stays above the bloom threshold (0.85, T8) for the inner two
  * layers; the outer layer is a faint wide wash. Desynchronized
  * pulse speeds/phases keep the breathing from reading as one unit.
+ * Strengths rebalanced 2026-12-19 (owner report: the additive stack flooded
+ * the frame and drowned the disc's granulation).
  */
 const CORONA_LAYERS = [
-  { scale: 4.4, color: [1.0, 0.82, 0.55], strength: 1.35, pulseSpeed: 0.50, pulseAmp: 0.045, phase: 0.0 },
-  { scale: 6.2, color: [1.0, 0.66, 0.35], strength: 0.80, pulseSpeed: 0.33, pulseAmp: 0.060, phase: 2.1 },
-  { scale: 8.5, color: [1.0, 0.55, 0.28], strength: 0.45, pulseSpeed: 0.21, pulseAmp: 0.070, phase: 4.2 },
+  { scale: 4.4, color: [1.0, 0.82, 0.55], strength: 0.85, pulseSpeed: 0.50, pulseAmp: 0.045, phase: 0.0 },
+  { scale: 6.2, color: [1.0, 0.66, 0.35], strength: 0.62, pulseSpeed: 0.33, pulseAmp: 0.060, phase: 2.1 },
+  { scale: 8.5, color: [1.0, 0.55, 0.28], strength: 0.30, pulseSpeed: 0.21, pulseAmp: 0.070, phase: 4.2 },
 ];
 
 // ---------------------------------------------------------------------------
@@ -136,7 +140,12 @@ void main() {
   float x = (d - 0.40) / 0.34;
   float halo = exp(-x * x);                 // ring hugging the solar limb
   float inner = (1.0 - smoothstep(0.30, 0.62, d)) * 0.55; // fill; the sphere occludes it
-  float alpha = (halo + inner) * uStrength;
+  // Radial envelope: forces alpha to zero before the quad boundary (d = 1 at
+  // edge midpoints, sqrt(2) at corners). Without it the Gaussian skirt is
+  // clipped by the finite billboard and reads as a hard SQUARE step on screen
+  // (owner report 2026-12-19). tests/corona.test.js mirrors this expression.
+  float env = 1.0 - smoothstep(0.60, 0.94, d);
+  float alpha = (halo + inner) * env * uStrength;
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(uColor, alpha); // additive: contributes uColor * alpha
 }
