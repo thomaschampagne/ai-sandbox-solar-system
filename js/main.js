@@ -4,11 +4,14 @@
 // routes through the post-processing composer (js/postfx.js) when enabled.
 // T9: the attract-tour director (js/director.js) drives the camera — tour /
 // takeover / idle resume / fly-to — and window.solarSystem gains flyTo.
-// The T1 feature guard and overlay format stay.
+// T10: the UI shell (js/ui.js) — loader, title/info cards, hint, credits,
+// resume + fallback overlays — with the guard path upgraded to the fallback
+// card (?fallback=1 or a failed capability/import skips 3D init entirely).
 import { parseOverrides, detectProfile, applyOverrides, createWatchdog } from './quality.js';
-import { SCALE, BODIES } from './data.js';
+import { SCALE, BODIES, COPY, buildCardData } from './data.js';
 import { createSimClock } from './sim.js';
 import { createDirector } from './director.js';
+import { initUI, shouldShowFallback } from './ui.js';
 
 const canvas = document.getElementById('scene');
 const debugEl = document.getElementById('debug');
@@ -20,23 +23,46 @@ function hasWebGL2() {
   return true;
 }
 
-if (!HTMLScriptElement.supports?.('importmap') || !hasWebGL2()) {
-  // The "browser too old" card copy arrives in T10.
-  const message = document.createElement('div');
-  message.textContent = 'Solar System needs a recent browser with WebGL2 and import-map support.';
-  message.style.cssText = 'position:fixed;inset:0;display:grid;place-items:center;padding:2rem;text-align:center;';
-  document.body.appendChild(message);
+// T10: the UI shell is built on EVERY path (including the fallback), so the
+// loader / old-browser card always have somewhere to live.
+const ui = initUI({ root: document.getElementById('ui'), copy: COPY });
+
+const overrides = parseOverrides(new URLSearchParams(location.search));
+
+// Fallback semantics (controller ruling 3): ?fallback=1 OR an environment
+// failure → showFallback() and SKIP 3D init entirely (no WebGL context
+// creation beyond the probe, no texture fetches, no director). The ||
+// short-circuits, so ?fallback=1 never even runs the probe. This upgrades
+// T1's blank-canvas guard: its failure UX is now the fallback card.
+// (shouldShowFallback already returns "show the card" — no second negation.)
+if (overrides.fallback || shouldShowFallback({
+  webgl2: hasWebGL2(),
+  importmap: HTMLScriptElement.supports?.('importmap'),
+})) {
+  ui.hideLoader();
+  ui.showFallback();
 } else {
-  const THREE = await import('three');
-  start(THREE);
+  let THREE = null;
+  try {
+    THREE = await import('three');
+  } catch (error) {
+    // Module/import path failure is an environment failure too.
+    console.warn('[solar-system] three.js failed to load; showing the fallback card.', error);
+  }
+  if (THREE) start(THREE, { ui, overrides });
+  else {
+    ui.hideLoader();
+    ui.showFallback();
+  }
 }
 
-async function start(THREE) {
+async function start(THREE, { ui, overrides }) {
   const debugOn = new URLSearchParams(location.search).get('debug') === '1';
   if (debugOn) debugEl.hidden = false;
 
   // --- quality profile: query overrides beat device detection -------------
-  const overrides = parseOverrides(new URLSearchParams(location.search));
+  // (overrides parsed once at module top level — the fallback check needs
+  // them before any 3D init decision.)
   const env = {
     coarsePointer: matchMedia('(pointer: coarse)').matches,
     innerWidth: window.innerWidth,
@@ -58,9 +84,12 @@ async function start(THREE) {
   const root = createSceneRoot({ canvas, profile, overrides });
   const { renderer, scene } = root;
 
-  // Loader hook: T10's loading UI subscribes to progress; nothing visual yet.
+  // Loader hook (T10): every TextureLoader flow runs through the default
+  // manager — drive the loader bar from its progress events. Failures never
+  // block the bar (itemError still counts the item done; loadOrWarn owns
+  // the graceful-degradation policy below).
   THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => {
-    // T10: drive the loader bar from here.
+    ui.setLoading(total > 0 ? loaded / total : 0);
   };
 
   // ?texfail=<name> rejects that logical name immediately (test hook).
@@ -143,7 +172,14 @@ async function start(THREE) {
       out.x = v.x; out.y = v.y; out.z = v.z;
       return out;
     },
-    // T10 wires title/info cards to the 'shot' events.
+    // T10: shot events drive the title card. Card shots render via
+    // buildCardData (render-only — it hands out COPY's stats arrays BY
+    // REFERENCE; ui.js never mutates them). Non-card shots clear it.
+    onEvent(type, shot) {
+      if (type !== 'shot') return;
+      if (shot.card) ui.showTitleCard(buildCardData(shot.body));
+      else ui.hideTitleCard();
+    },
   });
 
   // --- public API ------------------------------------------------------------
@@ -208,11 +244,29 @@ async function start(THREE) {
   // Raw-input flag for the director (set by the listeners below, consumed by
   // each director.update() call).
   let hadInput = false;
+  // T10 UI-sync state (change-detecting: the frame loop writes to the DOM
+  // only when a decision actually flips): last mode seen by the card sync,
+  // and the info card's visibility + focused body.
+  let lastMode = state.mode;
+  let infoCardVisible = false;
+  let infoCardFocus = null;
+  // Cursor-idle bookkeeping (brief: 3 s no input → body.idle; re-armed on
+  // any pointer activity). lastInputAt shares the rAF timestamp timeline.
+  const CURSOR_IDLE_MS = 3000;
+  let lastInputAt = performance.now();
+  let cursorIdle = false;
 
   function frame(now) {
     rafId = requestAnimationFrame(frame);
     const rawDt = (now - lastTime) / 1000;
     lastTime = now;
+
+    // T10: cursor hides after 3 s without input; the raw listeners below
+    // re-arm it (noteInput).
+    if (!cursorIdle && now - lastInputAt >= CURSOR_IDLE_MS) {
+      cursorIdle = true;
+      ui.setCursorIdle(true);
+    }
 
     seconds += rawDt;
     frames += 1;
@@ -259,6 +313,27 @@ async function start(THREE) {
     root.controls.enabled = director.mode === 'free';
     state.mode = director.mode;
     state.focus = director.state.focus;
+
+    // T10 card sync (controller ruling 2): the info card is driven off focus
+    // CHANGES plus mode transitions — show while a body is focused and the
+    // mode is not tour/intro; hide on focus → null OR mode → tour/intro (the
+    // tour leads with its title cards; a stale info card must not linger
+    // over them — focus PERSISTS across idle resume, so the mode transition
+    // is what clears it). Change-detecting: no DOM writes when unchanged.
+    const wantInfo = state.focus !== null && state.mode !== 'tour' && state.mode !== 'intro';
+    if (wantInfo !== infoCardVisible || (wantInfo && state.focus !== infoCardFocus)) {
+      infoCardVisible = wantInfo;
+      infoCardFocus = state.focus;
+      if (wantInfo) ui.showInfoCard(state.focus);
+      else ui.hideInfoCard();
+    }
+    if (state.mode !== lastMode) {
+      // A mode leaving tour/intro cancels the tour's title card (takeover /
+      // fly-to mid-shot); entering tour is covered by the shot event itself.
+      if (state.mode !== 'tour' && state.mode !== 'intro') ui.hideTitleCard();
+      lastMode = state.mode;
+    }
+
     orbits.update(root.camera, state.simDays, director.mode === 'free');
     if (postfx.enabled) {
       root.controls.update(); // damping needs a per-frame update (root.render() does it on the fallback path)
@@ -269,6 +344,11 @@ async function start(THREE) {
 
     if (!readyMarked) {
       readyMarked = true;
+      // T10: the loader's `hidden` PROPERTY flips on the first rendered
+      // frame (test-pinned semantics); the hint pill rises with the scene
+      // and its wording adapts to the pointer type (DESIGN.md).
+      ui.hideLoader();
+      ui.setHint(env.coarsePointer ? 'touch' : 'mouse');
       markReady(true);
     }
   }
@@ -304,10 +384,18 @@ async function start(THREE) {
   // move without buttons) must NOT count: a cursor crossing a museum screen
   // shouldn't break the attract tour. One listener set covers both modes —
   // in free mode OrbitControls also handles the gesture; the flag is
-  // idempotent.
-  canvas.addEventListener('pointerdown', () => { hadInput = true; });
-  canvas.addEventListener('pointermove', (e) => { if (e.buttons > 0) hadInput = true; });
-  canvas.addEventListener('wheel', () => { hadInput = true; }, { passive: true });
+  // idempotent. T10 adds cursor-idle bookkeeping: ANY pointer activity (even
+  // bare hover) wakes the cursor, while only real gestures feed hadInput.
+  function noteInput() {
+    lastInputAt = performance.now();
+    if (cursorIdle) {
+      cursorIdle = false;
+      ui.setCursorIdle(false);
+    }
+  }
+  canvas.addEventListener('pointerdown', () => { hadInput = true; noteInput(); });
+  canvas.addEventListener('pointermove', (e) => { if (e.buttons > 0) hadInput = true; noteInput(); });
+  canvas.addEventListener('wheel', () => { hadInput = true; noteInput(); }, { passive: true });
 
   resume();
 }

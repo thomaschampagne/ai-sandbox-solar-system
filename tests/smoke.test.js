@@ -108,3 +108,42 @@ test('intro tour runs and input takes over', async () => {
   assert.equal(page.errors.length, 0, page.errors.join('\n'));
   await page.close();
 });
+
+test('loader hides, hint + credits visible', async () => {
+  const page = await newPage(browser);
+  await page.goto(`${srv.origin}/index.html`);
+  await page.waitForSelector('#loader:not([hidden])', { timeout: 10000 }).catch(() => {});
+  await page.waitForFunction('window.solarSystem && window.solarSystem.ready', { timeout: 30000 });
+  await page.waitForFunction('document.querySelector("#loader")?.hidden === true', { timeout: 5000 });
+  const credits = await page.$eval('#credits', el => el.textContent);
+  assert.match(credits, /Solar System Scope/);
+  assert.equal(page.errors.length, 0, page.errors.join('\n'));
+  await page.close();
+});
+
+test('flyTo shows info card', async () => {
+  const page = await newPage(browser);
+  await page.goto(`${srv.origin}/index.html`);
+  await page.waitForFunction('window.solarSystem && window.solarSystem.ready', { timeout: 30000 });
+  await page.evaluate(() => window.solarSystem.flyTo('mars'));
+  await page.waitForFunction('document.querySelector("#info-card")?.textContent.includes("Mars")', { timeout: 8000 });
+  assert.equal(page.errors.length, 0, page.errors.join('\n'));
+  await page.close();
+});
+
+test('fallback card via ?fallback=1', async () => {
+  const page = await newPage(browser);
+  await page.goto(`${srv.origin}/index.html?fallback=1`);
+  await page.waitForFunction('document.querySelector("#fallback") && !document.querySelector("#fallback").hidden', { timeout: 10000 });
+  await page.close();
+});
+
+test('phone-ergonomics static assertions', async () => {
+  const fs = await import('node:fs');
+  const css = fs.readFileSync(new URL('../css/style.css', import.meta.url), 'utf8');
+  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(css, /touch-action:\s*none/);
+  assert.match(css, /100dvh/);
+  assert.match(css, /clamp\(/);
+  assert.match(html, /viewport-fit=cover/);
+});

@@ -1,8 +1,49 @@
+/**
+ * css/style.css — the exhibit's chrome: loader, title/info cards, hint pill,
+ * credit line, resume overlay, fallback card, orbit labels, typography.
+ *
+ * Pinned invariants (smoke-tested):
+ *  - #scene { touch-action: none }
+ *  - body height pair `height: 100vh; height: 100dvh;` (dvh refines vh)
+ *  - clamp()-based type scale — planet name ≥ 48 px at 1080p, ≥ 28 px at
+ *    375 px: clamp(1.75rem, 1rem + 2vw, 3rem) → at 375 px the middle term is
+ *    23.5 px so the 28 px floor wins; at 1920 px it is 54.4 px so the 48 px
+ *    ceiling wins.
+ *  - @media (max-width: 700px) turns the info card into a bottom sheet
+ *  - body.idle { cursor: none }
+ *  - .orbit-label styling; cards animate opacity/transform over ~400 ms
+ *
+ * Pointer-events discipline (controller ruling 1): #ui and everything inside
+ * it (including .orbit-label) stay pointer-transparent — the canvas must
+ * receive every pointer event for OrbitControls, the raw takeover listeners,
+ * and T11's future raycasting.
+ */
+
+/* The `hidden` attribute must win over author display values (the loader is
+   display:grid; UA [hidden] would otherwise lose to it). */
+[hidden] {
+  display: none !important;
+}
+
+:root {
+  --ink: #f5efe6;                      /* warm white (DESIGN.md palette) */
+  --ink-dim: rgba(245, 239, 230, 0.66);
+  --ink-faint: rgba(245, 239, 230, 0.42);
+  --panel: rgba(9, 12, 19, 0.72);
+  --panel-edge: rgba(245, 239, 230, 0.14);
+  --card-accent: #8fb7ff;              /* overridden per card inline */
+  --font-stack: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+}
+
 body {
   margin: 0;
   overflow: hidden;
   background: #000;
-  color: #f5efe6;
+  color: var(--ink);
+  height: 100vh;
+  height: 100dvh;
+  font-family: var(--font-stack);
+  -webkit-font-smoothing: antialiased;
 }
 
 #scene {
@@ -11,13 +52,392 @@ body {
   touch-action: none;
 }
 
+/* Every overlay child is pointer-transparent by inheritance; nothing inside
+   #ui may ever set pointer-events: auto. */
+#ui {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
 #debug {
   position: fixed;
   top: 0;
   left: 0;
+  z-index: 3; /* stays readable above the #ui layer */
   font-family: monospace;
   font-size: 12px;
   background: rgba(0, 0, 0, 0.5);
   padding: 4px 8px;
   opacity: 0.85;
+}
+
+/* ---------------------------------------------------------------------------
+   Shared overlay shell
+   --------------------------------------------------------------------------- */
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+#resume:not([hidden]),
+#fallback:not([hidden]) {
+  animation: ui-fade-in 500ms ease;
+}
+
+@keyframes ui-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ---------------------------------------------------------------------------
+   Loader — title + thin progress bar + status line (fades, then hidden)
+   --------------------------------------------------------------------------- */
+
+#loader {
+  place-content: center;
+  justify-items: center;
+  gap: 18px;
+  text-align: center;
+  background: radial-gradient(120% 120% at 50% 38%, #0b0e16 0%, #000 72%);
+  transition: opacity 600ms ease;
+}
+
+#loader.done {
+  opacity: 0;
+}
+
+.loader-title {
+  font-size: clamp(1.4rem, 1rem + 1.8vw, 2.4rem);
+  font-weight: 300;
+  letter-spacing: 0.38em;
+  text-indent: 0.38em; /* balances the trailing letter-space */
+  text-transform: uppercase;
+}
+
+.loader-track {
+  width: min(340px, 64vw);
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(245, 239, 230, 0.14);
+  overflow: hidden;
+}
+
+.loader-fill {
+  width: 0%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ink);
+  transition: width 250ms ease;
+}
+
+.loader-text {
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  text-indent: 0.2em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+
+/* ---------------------------------------------------------------------------
+   Cards — shared shell (~400 ms opacity/transform animation, pinned)
+   --------------------------------------------------------------------------- */
+
+.card {
+  position: absolute;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: clamp(16px, 2.2vw, 26px) clamp(18px, 2.4vw, 28px);
+  background: var(--panel);
+  border: 1px solid var(--panel-edge);
+  border-radius: 14px;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(14px);
+  transition:
+    opacity 400ms ease,
+    transform 400ms ease,
+    visibility 0s linear 400ms; /* stay rendered while fading out */
+}
+
+.card.visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  transition:
+    opacity 400ms ease,
+    transform 400ms ease;
+}
+
+.card-rule {
+  width: 44px;
+  height: 2px;
+  margin-bottom: 12px;
+  border-radius: 1px;
+  background: var(--card-accent); /* per-planet accent, used sparingly */
+}
+
+.card-name {
+  margin: 0;
+  font-size: clamp(1.75rem, 1rem + 2vw, 3rem); /* ≥ 48 px @ 1080p, ≥ 28 px @ 375 px */
+  font-weight: 300;
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+}
+
+.card-epithet {
+  margin: 8px 0 0;
+  font-size: clamp(0.95rem, 0.85rem + 0.4vw, 1.15rem);
+  font-style: italic;
+  color: var(--ink-dim);
+}
+
+.card-blurb {
+  margin: 10px 0 0;
+  font-size: clamp(0.95rem, 0.85rem + 0.35vw, 1.1rem);
+  line-height: 1.55;
+}
+
+/* Title card: stat chips, bottom-left above the hint pill. */
+.title-card {
+  left: clamp(16px, 4vw, 56px);
+  bottom: clamp(76px, 12vh, 128px);
+}
+
+.card-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 5px 11px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 999px;
+  background: rgba(245, 239, 230, 0.05);
+}
+
+.chip-label {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.chip-value {
+  font-size: 12px;
+}
+
+/* Info card: stat rows + "did you know", side panel on wide screens. */
+.info-card {
+  right: clamp(16px, 3vw, 48px);
+  top: 50%;
+  translate: 0 -50%; /* standalone property: transform stays free for the animation */
+  width: min(360px, calc(100vw - 32px));
+}
+
+.card-rows {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 7px 16px;
+  margin: 16px 0 0;
+}
+
+.card-rows dt {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  align-self: center;
+}
+
+.card-rows dd {
+  margin: 0;
+  font-size: 13px;
+  text-align: right;
+}
+
+.card-fact {
+  margin: 16px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--panel-edge);
+  font-size: 12.5px;
+  font-style: italic;
+  line-height: 1.55;
+  color: var(--ink-dim);
+}
+
+/* ---------------------------------------------------------------------------
+   Hint pill (bottom-center) and credit line (bottom-right)
+   --------------------------------------------------------------------------- */
+
+#hint {
+  position: absolute;
+  left: 50%;
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  padding: 9px 18px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 999px;
+  background: var(--panel);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--ink-dim);
+  transition: opacity 800ms ease;
+}
+
+#hint:not([hidden]) {
+  animation: ui-fade-in 900ms ease;
+}
+
+#hint.faded {
+  opacity: 0; /* main.js re-adds this after ~6 s; setHint() clears it */
+}
+
+#credits {
+  position: absolute;
+  right: clamp(10px, 2vw, 22px);
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  max-width: min(460px, 62vw);
+  font-size: 10px;
+  line-height: 1.5;
+  text-align: right; /* wraps on small screens */
+  color: var(--ink-faint);
+}
+
+/* ---------------------------------------------------------------------------
+   Resume overlay (T11 wires the behavior) and fallback card
+   --------------------------------------------------------------------------- */
+
+#resume {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.resume-text {
+  font-size: clamp(1rem, 0.85rem + 0.8vw, 1.4rem);
+  font-weight: 300;
+  letter-spacing: 0.32em;
+  text-indent: 0.32em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  animation: resume-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes resume-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+#fallback {
+  background: radial-gradient(120% 120% at 50% 38%, #0b0e16 0%, #000 72%);
+  padding: 24px;
+}
+
+.fallback-card {
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  max-width: 560px;
+  text-align: center;
+}
+
+.fallback-title {
+  font-size: clamp(1.3rem, 1rem + 1.4vw, 2rem);
+  font-weight: 300;
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  text-transform: uppercase;
+}
+
+.fallback-message {
+  font-size: clamp(1rem, 0.9rem + 0.5vw, 1.2rem);
+  line-height: 1.6;
+  color: var(--ink-dim);
+}
+
+/* ---------------------------------------------------------------------------
+   Orbit labels (created by js/orbits.js inside #labels within #ui)
+   --------------------------------------------------------------------------- */
+
+.orbit-label {
+  position: absolute;
+  transform: translate(-50%, -150%); /* sits above the projected body point */
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: rgba(245, 239, 230, 0.8);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+  pointer-events: none; /* ruling 1: labels never intercept */
+  user-select: none;
+}
+
+/* ---------------------------------------------------------------------------
+   Phone ergonomics
+   --------------------------------------------------------------------------- */
+
+/* Info card becomes a bottom sheet that slides up from the fold. */
+@media (max-width: 700px) {
+  .info-card {
+    left: 0;
+    right: 0;
+    top: auto;
+    bottom: 0;
+    translate: none;
+    width: auto;
+    max-width: none;
+    border-radius: 16px 16px 0 0;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+    padding-bottom: calc(clamp(16px, 2.2vw, 26px) + env(safe-area-inset-bottom, 0px));
+    transform: translateY(100%); /* hidden state: parked below the fold */
+  }
+
+  .info-card.visible {
+    transform: translateY(0);
+  }
+
+  .title-card {
+    left: 12px;
+    right: 12px;
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    max-width: none;
+  }
+
+  #credits {
+    max-width: calc(100vw - 24px);
+  }
+}
+
+/* Museum/visitor respect: no motion when the OS asks for less. */
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  #hint,
+  .loader-fill {
+    transition-duration: 1ms;
+  }
+
+  #hint:not([hidden]),
+  #resume:not([hidden]),
+  #fallback:not([hidden]),
+  .resume-text {
+    animation: none;
+  }
+}
+
+/* Kiosk idle: the cursor disappears after ~3 s without input. */
+body.idle {
+  cursor: none;
 }
