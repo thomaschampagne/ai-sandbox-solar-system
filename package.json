@@ -6,6 +6,8 @@
     "test": "bun test --timeout 300000 tests/",
     "serve": "bun tools/serve.mjs 8181",
     "build:assets": "bun tools/build-assets.mjs",
+    "build": "bun tools/build.ts",
+    "dev": "bun tools/build.ts --watch",
     "typecheck": "tsc --noEmit",
     "lint": "bun lint",
     "fmt": "bun fmt ."
