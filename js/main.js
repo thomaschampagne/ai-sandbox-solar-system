@@ -1,7 +1,8 @@
 // Entry point. T7: real scene — renderer + Milky Way skybox + starfield +
 // sun shader + planets/moon/rings/belt/orbit lines + sim clock, plus the
-// quality watchdog, debug overlay, and public test API. The T1 feature
-// guard, overlay format, and window.solarSystem shape stay.
+// quality watchdog, debug overlay, and public test API. T8: the render loop
+// routes through the post-processing composer (js/postfx.js) when enabled.
+// The T1 feature guard, overlay format, and window.solarSystem shape stay.
 import { parseOverrides, detectProfile, applyOverrides, createWatchdog } from './quality.js';
 import { SCALE } from './data.js';
 import { createSimClock } from './sim.js';
@@ -44,9 +45,11 @@ async function start(THREE) {
   // --- scene ----------------------------------------------------------------
   const [{ createSceneRoot, makeSkybox, loadTexture, pixelRatioFor },
     { createStarfield }, { createSun },
-    { createBodies }, { createBelt, beltCountFor }, { createOrbitLines }] = await Promise.all([
+    { createBodies }, { createBelt, beltCountFor }, { createOrbitLines },
+    { createPostFX }] = await Promise.all([
     import('./scene.js'), import('./starfield.js'), import('./sun.js'),
     import('./planets.js'), import('./belt.js'), import('./orbits.js'),
+    import('./postfx.js'),
   ]);
 
   const root = createSceneRoot({ canvas, profile, overrides });
@@ -97,6 +100,21 @@ async function start(THREE) {
   // the orbit lines/labels need for live body positions.
   const orbits = createOrbitLines({ scene, labelRoot, bodies });
 
+  // --- post-processing (T8) ----------------------------------------------------
+  // Bloom + grain/vignette composer chain. Construction failure disables it
+  // (enabled === false only in that case); the render loop below then falls
+  // back to the plain renderer.render path and we warn exactly once here.
+  const postfx = createPostFX({
+    renderer,
+    scene,
+    camera: root.camera,
+    tier: profile.tier,
+    mobile: profile.texSet === 'mobile', // project mobile-profile keying (same as the pixel-ratio cap)
+  });
+  if (!postfx.enabled) {
+    console.warn('[solar-system] post-processing unavailable; rendering without bloom/grain.');
+  }
+
   // T9's director injects this as getBodyPosition; it resolves every name a
   // later task references — planets, moon (composed with Earth), 'sun'
   // (world origin).
@@ -111,7 +129,7 @@ async function start(THREE) {
     focus: null,
     simDays: 0,    // accumulated by the sim clock below
     bodyCount: 1 + bodies.bodies.size, // sun + 8 planets + moon = 10
-    postfx: false, // T8's composer takes over
+    postfx: postfx.enabled, // T8: real boolean — false only if the composer failed to construct
   };
   // ready resolves truthy after the first rendered frame: the smoke harness's
   // waitForFunction predicate awaits promise results (puppeteer ≥ 23), so a
@@ -132,7 +150,7 @@ async function start(THREE) {
       state.tier = newTier;
       renderer.setPixelRatio(pixelRatioFor(newTier, profile.texSet));
       starfield.setTier(newTier);
-      // T8 adds postfx.setTier(newTier) on this same path.
+      postfx.setTier(newTier); // T8: bloom resolution/strength + grain follow the tier
       if (debugOn) refreshOverlay();
     },
   });
@@ -186,7 +204,12 @@ async function start(THREE) {
     for (const body of bodies.bodies.values()) body.update(dt, state.simDays);
     belt.update(dt);
     orbits.update(root.camera, state.simDays, true); // T9: mode === 'free'
-    root.render();
+    if (postfx.enabled) {
+      root.controls.update(); // damping needs a per-frame update (root.render() does it on the fallback path)
+      postfx.render(dt);
+    } else {
+      root.render();
+    }
 
     if (!readyMarked) {
       readyMarked = true;
@@ -213,7 +236,10 @@ async function start(THREE) {
     else resume();
   });
 
-  addEventListener('resize', () => root.resize());
+  addEventListener('resize', () => {
+    root.resize();
+    postfx.setSize(window.innerWidth, window.innerHeight); // CSS pixels; the composer scales by its pixel ratio
+  });
 
   resume();
 }

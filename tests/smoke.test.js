@@ -82,3 +82,14 @@ test('failed texture falls back without errors', async () => {
   assert.equal(page.errors.length, 0, page.errors.join('\n')); // fallback warns, never errors
   await page.close();
 });
+
+test('low quality override renders without errors', async () => {
+  const page = await newPage(browser);
+  await page.goto(`${srv.origin}/index.html?quality=low`);
+  await page.waitForFunction('window.solarSystem && window.solarSystem.ready', { timeout: 30000 });
+  const st = await page.evaluate(() => window.solarSystem.getState());
+  assert.equal(st.tier, 'low');
+  assert.equal(st.postfx, true);
+  assert.equal(page.errors.length, 0, page.errors.join('\n'));
+  await page.close();
+});
