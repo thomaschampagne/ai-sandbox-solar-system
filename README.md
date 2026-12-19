@@ -2,6 +2,8 @@
 
 AI Basalt x Qwen4-35B-A3B-NVFP4 test project
 
+![Basalt console serving qwen4-35b-a3b — 451 tok/s decode, 6,377 tok/s prefill, 94.7% expert VRAM on an RTX 5070 Ti](docs/images/basalt-console.png)
+
 A photoreal, cinematic 3D solar system for the public web — the Sun, eight
 planets, and the Moon, ten selectable worlds in all, rendered with real
 surface maps, custom shaders (day/night terminators, atmosphere rims, bloom,
