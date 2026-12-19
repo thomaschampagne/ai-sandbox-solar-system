@@ -1,27 +1,33 @@
 # Solar System
 
-A photoreal, cinematic 3D solar system for the public web — eight planets, the
-Moon, and a churning sun rendered with real surface maps, custom shaders
-(day/night terminators, atmosphere rims, bloom, ACES tone mapping), and a
-Milky Way backdrop. It opens with an automatic attract tour with title cards;
-any touch or click takes over, tapping a planet flies the camera to it with an
-info card, and the tour resumes after idle. One build serves everyone: phones
-get a lighter texture set and touch-first UI, museum screens get kiosk mode
-and unattended-run hardening (WebGL context-loss recovery, adaptive quality
+AI Basalt x Qwen4-35B-A3B-NVFP4 test project
+
+A photoreal, cinematic 3D solar system for the public web — the Sun, eight
+planets, and the Moon, ten selectable worlds in all, rendered with real
+surface maps, custom shaders (day/night terminators, atmosphere rims, bloom,
+ACES tone mapping), and a Milky Way backdrop. It opens with an automatic
+attract tour with title cards; any touch or click takes over, and tapping a
+world — or picking it from the body selector, a right-edge rail on desktop
+and a toggle panel on phones — flies the camera to it with an 8-row spec
+card; the tour resumes after idle. One build serves everyone: phones get a
+lighter texture set and touch-first UI, museum screens get kiosk mode and
+unattended-run hardening (WebGL context-loss recovery, adaptive quality
 tiers, silent-reload safety net). Everything is same-origin — three.js is
 vendored and the textures are bundled — so the folder works offline from any
 static server, with no backend and no runtime dependencies.
 
 > Planetary and sky textures: Solar System Scope — solarsystemscope.com (CC BY 4.0). Earth normal/specular maps: three.js examples. Built with three.js (MIT).
 
+**Live demo:** `https://thomaschampagne.github.io/ai-sandbox-solar-system/`
+— deployed by GitHub Actions on every push to `main` (see below).
+
 ## Quick start
 
-Serve the folder over HTTP and open it:
-
 ```sh
-npm run serve          # → http://localhost:8080
-# …or, with no Node at all:
-python3 -m http.server 8080
+bun install      # dev tooling only (puppeteer + sharp — tests and asset builds)
+bun run serve    # → http://localhost:8181
+# …or, with no toolchain at all:
+python3 -m http.server 8181
 ```
 
 **`file://` will not work.** ES modules, the import map, and texture fetches
@@ -34,8 +40,8 @@ nothing else is required.
 The shipped textures are built, not hand-picked. To rebuild both sets:
 
 ```sh
-npm i                  # needs network once (downloads puppeteer + sharp)
-npm run build:assets   # downloads sources, downscales with sharp, writes assets/
+bun install            # needs network once (downloads puppeteer + sharp)
+bun run build:assets   # downloads sources, downscales with sharp, writes assets/
 ```
 
 The build downloads from the Solar System Scope catalog and the three.js
@@ -49,26 +55,41 @@ A phone loads only the mobile set (~3.6 MB of textures on top of the code).
 
 Two environment notes for fresh machines:
 
-- **`allowScripts` in `package.json`:** of the two tooling dependencies, only
-  `puppeteer` runs an install script (its postinstall downloads/links the
-  bundled Chromium); `sharp` ships prebuilt binaries through optional
-  platform-specific deps (`@img/*`) and needs no script gating. The
-  `allowScripts` field whitelists puppeteer's script for package managers
-  that gate dependency install scripts by default — keep it (or allow the
-  script through your package manager's equivalent mechanism), or
-  `npm test` will fail on a missing Chromium binary.
-- **Fresh Linux containers:** launching Chromium (via puppeteer, for
-  `npm test`) additionally needs Chrome's system libraries. On
+- **Install-script trust — `trustedDependencies` / `allowScripts` in
+  `package.json`:** of the two tooling dependencies, only `puppeteer` runs
+  an install script (its postinstall downloads/links the bundled Chromium);
+  `sharp` ships prebuilt binaries through optional platform-specific deps
+  (`@img/*`) and needs no script gating. Bun refuses to run untrusted
+  dependency scripts, so `trustedDependencies` whitelists puppeteer's
+  postinstall and `bun install` works out of the box; `allowScripts` is kept
+  alongside as documentation for package managers that gate dependency
+  install scripts that way. Keep them (or allow the script through your
+  package manager's equivalent mechanism), or the test suite will fail on a
+  missing Chromium binary.
+- **Fresh Linux containers:** launching Chromium (via puppeteer, for the
+  test suites) additionally needs Chrome's system libraries. On
   Fedora/RHEL/CentOS: `dnf install nss atk at-spi2-atk cups-libs libdrm
   mesa-libgbm alsa-lib pango` (Debian/Ubuntu equivalents: `libnss3
   libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libgbm1 libasound2
   libpango-1.0-0`). The exhibit itself needs none of this — only the test
   run does.
 
-## Online hosting
+## Deploy to GitHub Pages
 
-Any static host works — GitHub Pages, Netlify, S3, nginx, Apache… There are
-no server-side requirements. Suggested:
+The documented deploy target is GitHub Pages, served straight from this repo:
+
+1. Push to `main`.
+2. The **Deploy to GitHub Pages** Actions workflow
+   (`.github/workflows/pages.yml`) uploads the repo root and deploys it as
+   a Pages site on every push to `main`.
+3. The site is then at
+   `https://thomaschampagne.github.io/ai-sandbox-solar-system/`.
+
+**Caveat (first deploy):** if the site 404s after a green run, set
+Settings → Pages → Source = **"GitHub Actions"**, then re-check.
+
+Any other static host works too (Netlify, S3, nginx, Apache…) — there are no
+server-side requirements. When self-hosting:
 
 - **Long cache headers for `assets/` and `vendor/`** (they never change
   between releases): e.g. `Cache-Control: public, max-age=31536000,
@@ -81,7 +102,7 @@ no server-side requirements. Suggested:
 - Launch Chromium in kiosk mode pointed at the local (or hosted) URL:
 
   ```sh
-  chromium-browser --kiosk --app=http://localhost:8080
+  chromium-browser --kiosk --app=http://localhost:8181
   ```
 
 - **Auto-restart:** for unattended runs, supervise the browser so a crash or
@@ -92,7 +113,7 @@ no server-side requirements. Suggested:
   works — the quality watchdog steps tiers down automatically — but a real GPU
   is what the 60 fps target is built for.
 - **Offline option:** copy the whole folder to the kiosk machine and serve it
-  locally (`npm run serve` or `python3 -m http.server 8080`). Nothing else is
+  locally (`bun run serve` or `python3 -m http.server 8181`). Nothing else is
   needed — three.js is vendored and every texture is bundled; the exhibit
   makes zero requests to other origins.
 
@@ -113,15 +134,19 @@ All flags are optional query-string parameters:
 
 - **Distances, speeds, copy → `js/data.js`:** the `SCALE` table (orbit
   distances, radii, time scale, fly-to duration, idle timeout), the `BODIES`
-  table (per-planet orbital/rotation/tilt data and texture manifests), and
-  the `COPY` block — every human-visible string lives there, so a museum can
-  reword or translate the exhibit without touching logic.
+  table (per-planet orbital/rotation/tilt data and texture manifests),
+  `SELECTOR_ORDER` (the body-selector row order), and the `COPY` block —
+  every human-visible string lives there (including the 8-row spec tables
+  and the key-stat chips on title cards), so a museum can reword or translate
+  the exhibit without touching logic.
 - **Tour shots → `SHOTS` in `js/director.js`:** the 12-shot attract loop
   (camera offsets, dwell/travel times, drift, which shots carry title cards).
 - **Quality tiers → `js/quality.js`:** watchdog thresholds (downgrade
   streak, upgrade seconds), the weak-device heuristics, and the tier ladder.
 - **Counts → `js/starfield.js` / `js/belt.js`:** star and asteroid counts per
   tier.
+- **DESIGN.md** is the binding design document (intent, budgets, resolution
+  policy, interaction model) — read it before tuning anything it pins.
 - **Framing note (moon fly-to):** the director parks a fly-to camera at
   body radius × 6 — for the Moon that is ≈ 1.62 scene units, slightly inside
   `OrbitControls.minDistance = 2` (`js/scene.js`). The result is a benign,
@@ -132,13 +157,21 @@ All flags are optional query-string parameters:
 ## Tests
 
 ```sh
-npm test        # node --test tests/
+bun run test         # wraps: bun test --timeout 300000 tests/
+node --test tests/  # the equally-supported second runner
 ```
 
-Covers the data module, the asset pipeline outputs, simulation math, the
-quality heuristics/watchdog, the camera director, a headless-Chromium smoke
-suite (rendering, overlays, fallback path), and the final integration suite
-(context-loss recovery, tap-to-fly input, and a 60-second soak asserting
-stable fps, bounded heap growth, and zero console errors). The browser suites
-launch Chromium with SwiftShader software rendering, so the whole suite takes
-a couple of minutes; the two browser files run in parallel on ephemeral ports.
+Maintainer note: bun's default per-test timeout is 5 s and the Chrome smoke
+suites legitimately exceed it — raw `bun test tests/` without the flag fails
+17/52. The wrapper encapsulates the required `--timeout 300000`; don't drop
+it.
+
+Covers the data module (config, copy, spec tables, selector order, Sun
+pick-sphere guard), asset-pipeline outputs, pure simulation math, corona
+falloff invariants, the quality heuristics/watchdog, the camera director,
+headless-Chromium smoke suites (rendering, overlays, body selector, Sun tap,
+fallback path), and the final integration suite (context-loss recovery,
+tap-to-fly input, and a 60-second soak asserting stable fps, bounded heap
+growth, and zero console errors). The browser suites launch Chromium with
+SwiftShader software rendering, so the whole suite takes a couple of
+minutes; the two browser files run in parallel on ephemeral ports.

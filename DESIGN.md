@@ -130,7 +130,7 @@ run a recent browser — flag it if that's wrong.)
   key stats. Fades, no hard cuts between cards and camera motion.
 - Any user input immediately takes over control (mid-shot cancel, no snap).
   Cursor auto-hides after ~3 s idle. Hint wording adapts to pointer type
-  ("Touch to explore" vs "Click a planet").
+  ("Touch to explore" vs "Click any world to visit").
 
 ### Interaction
 

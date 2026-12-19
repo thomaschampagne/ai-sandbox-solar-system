@@ -25,7 +25,7 @@ const debugEl = document.getElementById('debug');
  * this literal constant is the source of truth — bump it by hand with
  * releases.
  */
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 
 /** Tap detection (controller clarification 2): travel < 6 px, duration < 400 ms. */
 const TAP_TRAVEL_PX = 6;
