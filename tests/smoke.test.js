@@ -93,3 +93,18 @@ test('low quality override renders without errors', async () => {
   assert.equal(page.errors.length, 0, page.errors.join('\n'));
   await page.close();
 });
+
+test('intro tour runs and input takes over', async () => {
+  const page = await newPage(browser);
+  await page.goto(`${srv.origin}/index.html?idle=1`);
+  await page.waitForFunction('window.solarSystem && window.solarSystem.ready', { timeout: 30000 });
+  const st0 = await page.evaluate(() => window.solarSystem.getState());
+  assert.ok(['intro', 'tour'].includes(st0.mode), st0.mode);
+  await page.mouse.move(640, 360);
+  await page.mouse.down();
+  await page.mouse.move(700, 380);
+  await page.mouse.up();
+  await page.waitForFunction('window.solarSystem.getState().mode === "free"', { timeout: 5000 });
+  assert.equal(page.errors.length, 0, page.errors.join('\n'));
+  await page.close();
+});

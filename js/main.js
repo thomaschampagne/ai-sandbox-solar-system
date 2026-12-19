@@ -2,10 +2,13 @@
 // sun shader + planets/moon/rings/belt/orbit lines + sim clock, plus the
 // quality watchdog, debug overlay, and public test API. T8: the render loop
 // routes through the post-processing composer (js/postfx.js) when enabled.
-// The T1 feature guard, overlay format, and window.solarSystem shape stay.
+// T9: the attract-tour director (js/director.js) drives the camera — tour /
+// takeover / idle resume / fly-to — and window.solarSystem gains flyTo.
+// The T1 feature guard and overlay format stay.
 import { parseOverrides, detectProfile, applyOverrides, createWatchdog } from './quality.js';
-import { SCALE } from './data.js';
+import { SCALE, BODIES } from './data.js';
 import { createSimClock } from './sim.js';
+import { createDirector } from './director.js';
 
 const canvas = document.getElementById('scene');
 const debugEl = document.getElementById('debug');
@@ -115,18 +118,41 @@ async function start(THREE) {
     console.warn('[solar-system] post-processing unavailable; rendering without bloom/grain.');
   }
 
-  // T9's director injects this as getBodyPosition; it resolves every name a
-  // later task references — planets, moon (composed with Earth), 'sun'
-  // (world origin).
-  const getBodyPosition = bodies.getPosition;
+  // --- attract-tour director (T9) ----------------------------------------------
+  // Pure state machine (js/director.js): 12-shot looping tour, takeover on
+  // raw pointer input, idle resume at the nearest shot, eased fly-to with
+  // body tracking. The director is three/DOM-free; main adapts:
+  //  - bodies.getPosition needs a THREE.Vector3 out-param, so its result is
+  //    bridged through a scratch vector into the director's plain {x,y,z};
+  //  - the live camera position is fed every frame via setCameraPosition().
+  // getBodyPosition resolves every name SHOTS references — planets, moon
+  // (composed with Earth), 'sun' (world origin).
+  const bodyProbe = new THREE.Vector3();
+  const directorPos = new THREE.Vector3();
+  const directorTarget = new THREE.Vector3();
+  const directorOpts = {};
+  // ?idle= passthrough: consume whatever numeric value arrives; a NaN or
+  // non-positive value falls back to the director default (SCALE.idleSeconds).
+  if (Number.isFinite(overrides.idleSeconds) && overrides.idleSeconds > 0) {
+    directorOpts.idleSeconds = overrides.idleSeconds;
+  }
+  const director = createDirector({
+    ...directorOpts,
+    getBodyPosition(name, out) {
+      const v = bodies.getPosition(name, bodyProbe);
+      out.x = v.x; out.y = v.y; out.z = v.z;
+      return out;
+    },
+    // T10 wires title/info cards to the 'shot' events.
+  });
 
   // --- public API ------------------------------------------------------------
   const state = {
     fps: 0,
     tier: profile.tier,
     texSet: profile.texSet,
-    mode: 'free',  // T9's director takes over mode/focus
-    focus: null,
+    mode: director.mode,           // T9: real mode from the director ('intro' at boot)
+    focus: director.state.focus,   // T9: real focus from the director
     simDays: 0,    // accumulated by the sim clock below
     bodyCount: 1 + bodies.bodies.size, // sun + 8 planets + moon = 10
     postfx: postfx.enabled, // T8: real boolean — false only if the composer failed to construct
@@ -136,7 +162,16 @@ async function start(THREE) {
   // bare Promise.resolve() would read as falsy.
   let markReady;
   const ready = new Promise((resolve) => { markReady = resolve; });
-  window.solarSystem = { ready, getState: () => ({ ...state }) };
+  window.solarSystem = {
+    ready,
+    getState: () => ({ ...state }),
+    flyTo(name) {
+      // Public API: never throw on an unknown body name (a bad call shouldn't
+      // produce an uncaught error on a public screen) — check against the
+      // data module's body table; valid names delegate to the director.
+      if (Object.hasOwn(BODIES, name)) director.flyTo(name);
+    },
+  };
 
   // --- debug overlay -----------------------------------------------------------
   function refreshOverlay() {
@@ -170,6 +205,9 @@ async function start(THREE) {
   let frames = 0;
   let readyMarked = false;
   let fpsPublished = false;
+  // Raw-input flag for the director (set by the listeners below, consumed by
+  // each director.update() call).
+  let hadInput = false;
 
   function frame(now) {
     rafId = requestAnimationFrame(frame);
@@ -203,7 +241,25 @@ async function start(THREE) {
     sun.update(dt);
     for (const body of bodies.bodies.values()) body.update(dt, state.simDays);
     belt.update(dt);
-    orbits.update(root.camera, state.simDays, true); // T9: mode === 'free'
+
+    // Director (T9): the bodies have updated, so shot anchors read live
+    // positions. Feed the camera, step the state machine, apply the goal
+    // when it says to — the takeover frame applies nothing (no snap).
+    director.setCameraPosition(root.camera.position);
+    const apply = director.update(dt, hadInput);
+    hadInput = false; // consume this frame's raw input
+    if (apply) {
+      director.desiredCamera(directorPos, directorTarget);
+      root.camera.position.copy(directorPos); // .copy() accepts any {x,y,z}
+      root.controls.target.copy(directorTarget);
+    }
+    // Tour/flyto are director-driven; free mode hands the camera to
+    // OrbitControls (the raw takeover listeners below cover the disabled
+    // phases — r187 OrbitControls fires nothing while disabled).
+    root.controls.enabled = director.mode === 'free';
+    state.mode = director.mode;
+    state.focus = director.state.focus;
+    orbits.update(root.camera, state.simDays, director.mode === 'free');
     if (postfx.enabled) {
       root.controls.update(); // damping needs a per-frame update (root.render() does it on the fallback path)
       postfx.render(dt);
@@ -240,6 +296,18 @@ async function start(THREE) {
     root.resize();
     postfx.setSize(window.innerWidth, window.innerHeight); // CSS pixels; the composer scales by its pixel ratio
   });
+
+  // --- raw takeover listeners (T9, controller clarification 1) -----------------
+  // During the tour controls.enabled === false, and r187 OrbitControls
+  // suppresses its own pointer handlers when disabled — so takeover must be
+  // detected with RAW events, not OrbitControls events. Bare hover (pointer
+  // move without buttons) must NOT count: a cursor crossing a museum screen
+  // shouldn't break the attract tour. One listener set covers both modes —
+  // in free mode OrbitControls also handles the gesture; the flag is
+  // idempotent.
+  canvas.addEventListener('pointerdown', () => { hadInput = true; });
+  canvas.addEventListener('pointermove', (e) => { if (e.buttons > 0) hadInput = true; });
+  canvas.addEventListener('wheel', () => { hadInput = true; }, { passive: true });
 
   resume();
 }

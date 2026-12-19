@@ -75,6 +75,10 @@ export function createOrbitLines({ scene, labelRoot, bodies }) {
    * @param {boolean} showLabels — T7 passes true; T9 passes mode === 'free'.
    */
   function update(camera, simDays, showLabels) {
+    // Recompose the camera matrices before projecting: matrixWorldInverse is
+    // otherwise one frame stale (recomposed during render()), which lags the
+    // labels behind fast camera moves (T9 disclosure: cross-task one-liner).
+    camera.updateMatrixWorld();
     const camPos = camera.position;
 
     for (const entry of lines) {
