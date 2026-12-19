@@ -1,4 +1,8 @@
-// Entry point. T1 scope: feature guard, placeholder scene, FPS + debug overlay.
+// Entry point. T6: real scene — renderer + Milky Way skybox + starfield +
+// sun shader, quality-watchdog wiring, debug overlay, public test API.
+// The T1 feature guard, overlay format, and window.solarSystem shape stay.
+import { parseOverrides, detectProfile, applyOverrides, createWatchdog } from './quality.js';
+
 const canvas = document.getElementById('scene');
 const debugEl = document.getElementById('debug');
 
@@ -20,38 +24,99 @@ if (!HTMLScriptElement.supports?.('importmap') || !hasWebGL2()) {
   start(THREE);
 }
 
-function start(THREE) {
+async function start(THREE) {
   const debugOn = new URLSearchParams(location.search).get('debug') === '1';
   if (debugOn) debugEl.hidden = false;
 
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setSize(innerWidth, innerHeight);
+  // --- quality profile: query overrides beat device detection -------------
+  const overrides = parseOverrides(new URLSearchParams(location.search));
+  const env = {
+    coarsePointer: matchMedia('(pointer: coarse)').matches,
+    innerWidth: window.innerWidth,
+    deviceMemory: navigator.deviceMemory, // undefined on Firefox/Safari
+    hardwareConcurrency: navigator.hardwareConcurrency,
+  };
+  const profile = applyOverrides(detectProfile(env), overrides);
 
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x000000);
+  // --- scene ----------------------------------------------------------------
+  const [{ createSceneRoot, makeSkybox, loadTexture, pixelRatioFor },
+    { createStarfield }, { createSun }] = await Promise.all([
+    import('./scene.js'), import('./starfield.js'), import('./sun.js'),
+  ]);
 
-  const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 3000);
-  camera.position.set(0, 0, 30);
-  camera.lookAt(0, 0, 0);
+  const root = createSceneRoot({ canvas, profile, overrides });
+  const { renderer, scene } = root;
 
-  // Placeholder: gray sphere under one directional light (real bodies arrive in later tasks).
-  scene.add(new THREE.Mesh(new THREE.SphereGeometry(1), new THREE.MeshStandardMaterial({ color: 0x8a8a8a })));
-  const light = new THREE.DirectionalLight(0xffffff, 3);
-  light.position.set(5, 3, 4);
-  scene.add(light);
+  // Loader hook: T10's loading UI subscribes to progress; nothing visual yet.
+  THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => {
+    // T10: drive the loader bar from here.
+  };
 
-  const state = { fps: 0, bodyCount: 0, tier: 'high', texSet: 'full', mode: 'free', focus: null, simDays: 0 };
-  // ready resolves truthy: the smoke harness's waitForFunction predicate awaits
-  // promise results (puppeteer ≥ 23), so a bare Promise.resolve() would read as falsy.
-  window.solarSystem = { ready: Promise.resolve(true), getState: () => ({ ...state }) };
+  // ?texfail=<name> rejects that logical name immediately (test hook).
+  // Sky/sun degrade gracefully on failure (warn, never error — the exhibit
+  // must not show a blank screen); T7 owns procedural planet fallbacks.
+  const loadOrWarn = (logicalName) =>
+    loadTexture(logicalName, profile.texSet, { forceFail: overrides.texfail }).catch((error) => {
+      console.warn(`[solar-system] texture "${logicalName}" unavailable; continuing without it.`, error);
+      return null;
+    });
+  const [milkyway, sunTexture] = await Promise.all([loadOrWarn('milkyway'), loadOrWarn('sun')]);
 
-  // Render loop. FPS is an EMA of per-second frame rates, published ~1×/s.
-  // The dt clamp is inline here; createSimClock replaces it in T4.
+  let skybox = null;
+  if (milkyway) {
+    skybox = makeSkybox(milkyway);
+    scene.add(skybox);
+  }
+  const starfield = createStarfield({ scene, tier: profile.tier, texSet: profile.texSet, skybox });
+  const sun = createSun({ scene, texSet: profile.texSet, texture: sunTexture });
+
+  // --- public API ------------------------------------------------------------
+  const state = {
+    fps: 0,
+    tier: profile.tier,
+    texSet: profile.texSet,
+    mode: 'free',  // T9's director takes over mode/focus
+    focus: null,
+    simDays: 0,    // T7's sim clock takes over
+    bodyCount: 1,  // the sun only, until T7
+    postfx: false, // T8's composer takes over
+  };
+  // ready resolves truthy after the first rendered frame: the smoke harness's
+  // waitForFunction predicate awaits promise results (puppeteer ≥ 23), so a
+  // bare Promise.resolve() would read as falsy.
+  let markReady;
+  const ready = new Promise((resolve) => { markReady = resolve; });
+  window.solarSystem = { ready, getState: () => ({ ...state }) };
+
+  // --- debug overlay -----------------------------------------------------------
+  function refreshOverlay() {
+    debugEl.textContent =
+      `FPS: ${state.fps} | tier: ${state.tier} | tex: ${state.texSet} | bodies: ${state.bodyCount} | mode: ${state.mode}`;
+  }
+
+  // --- quality watchdog (controller ruling: T6 owns the wiring) ------------------
+  const watchdog = createWatchdog({
+    onTier(newTier) {
+      state.tier = newTier;
+      renderer.setPixelRatio(pixelRatioFor(newTier, profile.texSet));
+      starfield.setTier(newTier);
+      // T8 adds postfx.setTier(newTier) on this same path.
+      if (debugOn) refreshOverlay();
+    },
+  });
+  watchdog.forceTier(profile.tier); // boot-time overrides set the tier silently
+  if (debugOn) refreshOverlay();
+
+  // --- render loop ---------------------------------------------------------------
+  // FPS is an EMA of per-second frame rates, published ~1×/s. The dt clamp is
+  // inline here; createSimClock replaces it in T7.
   let rafId = null;
   let lastTime = performance.now();
   let fps = 0;
   let seconds = 0;
   let frames = 0;
+  let readyMarked = false;
+  let fpsPublished = false;
 
   function frame(now) {
     rafId = requestAnimationFrame(frame);
@@ -67,10 +132,23 @@ function start(THREE) {
       seconds = 0;
       frames = 0;
       state.fps = Math.round(fps);
-      if (debugOn) debugEl.textContent = `FPS: ${state.fps} | tier: high | tex: full | bodies: 0 | mode: free`;
+      fpsPublished = true;
+      if (debugOn) refreshOverlay();
     }
 
-    renderer.render(scene, camera);
+    // Sample every frame with the same fps value the overlay shows. The
+    // pre-publication transient (~1 s) is skipped so boot-time fps=0 cannot
+    // masquerade as a downgrade streak.
+    if (fpsPublished) watchdog.sample(state.fps, dt);
+
+    starfield.update(dt);
+    sun.update(dt);
+    root.render();
+
+    if (!readyMarked) {
+      readyMarked = true;
+      markReady(true);
+    }
   }
 
   function pause() {
@@ -92,11 +170,7 @@ function start(THREE) {
     else resume();
   });
 
-  addEventListener('resize', () => {
-    camera.aspect = innerWidth / innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(innerWidth, innerHeight);
-  });
+  addEventListener('resize', () => root.resize());
 
   resume();
 }

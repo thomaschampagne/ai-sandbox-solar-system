@@ -41,3 +41,23 @@ test('page loads, renders non-blank frame, zero errors, debug overlay works', as
   assert.deepEqual(page.errors, []);
   await page.close();
 });
+
+test('real scene: sun + sky render, mobile set override works', async () => {
+  const page = await newPage(browser);
+  await page.goto(`${srv.origin}/index.html`);
+  await page.waitForFunction('window.solarSystem && window.solarSystem.ready', { timeout: 30000 });
+  await new Promise(r => setTimeout(r, 2000));
+  const st = await page.evaluate(() => window.solarSystem.getState());
+  assert.equal(st.bodyCount, 1);
+  assert.equal(st.texSet, 'full');
+  assert.ok(page.errors.length === 0, page.errors.join('\n'));
+  await page.close();
+
+  const page2 = await newPage(browser);
+  await page2.goto(`${srv.origin}/index.html?tex=mobile`);
+  await page2.waitForFunction('window.solarSystem && window.solarSystem.ready', { timeout: 30000 });
+  const st2 = await page2.evaluate(() => window.solarSystem.getState());
+  assert.equal(st2.texSet, 'mobile');
+  assert.equal(page2.errors.length, 0, page2.errors.join('\n'));
+  await page2.close();
+});
