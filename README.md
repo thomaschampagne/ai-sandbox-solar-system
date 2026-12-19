@@ -4,6 +4,12 @@ AI Basalt x Qwen4-35B-A3B-NVFP4 test project
 
 ![Basalt console serving qwen4-35b-a3b — 451 tok/s decode, 6,377 tok/s prefill, 94.7% expert VRAM on an RTX 5070 Ti](docs/images/basalt-console.png)
 
+**What this is:** a performance-test project — nothing else. The single objective is
+to test the Qwen4-35B-A3B model in NVFP4 on an RTX 5070 Ti, served through Basalt:
+model performance in this environment is the whole point (the screenshot above is
+that environment, live). The solar-system exhibit is the test workload — there are
+no other expectations.
+
 A photoreal, cinematic 3D solar system for the public web — the Sun, eight
 planets, and the Moon, ten selectable worlds in all, rendered with real
 surface maps, custom shaders (day/night terminators, atmosphere rims, bloom,
