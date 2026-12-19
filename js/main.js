@@ -7,6 +7,9 @@
 // T10: the UI shell (js/ui.js) — loader, title/info cards, hint, credits,
 // resume + fallback overlays — with the guard path upgraded to the fallback
 // card (?fallback=1 or a failed capability/import skips 3D init entirely).
+// T11: pointer input (tap-to-fly with generous hit spheres, fine-pointer
+// hover highlight), context-loss recovery (idempotent re-boot behind the
+// resume overlay), and the final window.solarSystem API (+ version).
 import { parseOverrides, detectProfile, applyOverrides, createWatchdog } from './quality.js';
 import { SCALE, BODIES, COPY, buildCardData } from './data.js';
 import { createSimClock } from './sim.js';
@@ -15,6 +18,21 @@ import { initUI, shouldShowFallback } from './ui.js';
 
 const canvas = document.getElementById('scene');
 const debugEl = document.getElementById('debug');
+
+/**
+ * Exhibit version, exposed as window.solarSystem.version (controller
+ * clarification 3). package.json is private and carries no version field, so
+ * this literal constant is the source of truth — bump it by hand with
+ * releases.
+ */
+const APP_VERSION = '1.0.0';
+
+/** Tap detection (controller clarification 2): travel < 6 px, duration < 400 ms. */
+const TAP_TRAVEL_PX = 6;
+const TAP_DURATION_MS = 400;
+
+/** Context-loss recovery window before the silent reload (brief). */
+const RECOVERY_TIMEOUT_MS = 5000;
 
 function hasWebGL2() {
   const gl = document.createElement('canvas').getContext('webgl2');
@@ -28,6 +46,33 @@ function hasWebGL2() {
 const ui = initUI({ root: document.getElementById('ui'), copy: COPY });
 
 const overrides = parseOverrides(new URLSearchParams(location.search));
+
+// --- context-loss recovery wiring (T11) --------------------------------------
+// These two listeners live at MODULE level (attached once, before any boot)
+// so they survive the per-boot teardown of a context-loss re-boot — the boot
+// they belong to is tracked by `currentBoot`, assigned at the end of start().
+// The webglcontextlost listener MUST preventDefault(): that is what tells the
+// browser the page intends to recover (without it the context stays lost for
+// good). three.js's own renderer listeners also preventDefault and set its
+// internal _isContextLost flag (r187 render() early-returns while lost), so
+// no GL call can slip through even if a frame raced the loss event.
+let currentBoot = null;
+// Loss/restore events that land while no boot is registered (start() still
+// starting up — the module handler had no boot to hand them to). Re-checked
+// at the end of start() so a mid-boot loss still enters the recovery state.
+let lostWhileBooting = false;
+let restoredWhileBooting = false;
+
+canvas.addEventListener('webglcontextlost', (event) => {
+  event.preventDefault();
+  if (currentBoot) currentBoot.onContextLost();
+  else lostWhileBooting = true;
+});
+
+canvas.addEventListener('webglcontextrestored', () => {
+  if (currentBoot) currentBoot.onContextRestored();
+  else restoredWhileBooting = true;
+});
 
 // Fallback semantics (controller ruling 3): ?fallback=1 OR an environment
 // failure → showFallback() and SKIP 3D init entirely (no WebGL context
@@ -54,6 +99,50 @@ if (overrides.fallback || shouldShowFallback({
     ui.hideLoader();
     ui.showFallback();
   }
+}
+
+// --- teardown helpers (T11 context-loss re-boot) --------------------------------
+// Material texture slots that three's built-in materials carry maps in
+// (shader materials carry theirs through `uniforms`, handled below).
+const MATERIAL_TEXTURE_SLOTS = [
+  'map', 'alphaMap', 'bumpMap', 'normalMap', 'emissiveMap',
+  'specularMap', 'envMap', 'lightMap', 'aoMap',
+];
+
+/** Dispose a material's textures (uniform values + known map slots), then itself. */
+function disposeMaterial(material) {
+  const uniforms = material.uniforms;
+  if (uniforms) {
+    for (const name of Object.keys(uniforms)) {
+      const value = uniforms[name].value;
+      if (value && value.isTexture) value.dispose();
+    }
+  }
+  for (const slot of MATERIAL_TEXTURE_SLOTS) {
+    const texture = material[slot];
+    if (texture && texture.isTexture) texture.dispose();
+  }
+  material.dispose();
+}
+
+/**
+ * Traverse-dispose every GPU resource in the scene graph: geometries,
+ * materials (+ their textures), InstancedMesh instance buffers. Shared
+ * resources (the hit spheres' geometry/material) are disposed more than once
+ * — three's dispose paths are idempotent, and after a context loss every GL
+ * object is gone anyway, so this is mostly CPU-side bookkeeping.
+ */
+function disposeSceneTree(scene) {
+  scene.traverse((object) => {
+    if (object.geometry) object.geometry.dispose();
+    if (object.isInstancedMesh) object.dispose();
+    const material = object.material;
+    if (Array.isArray(material)) {
+      for (const m of material) disposeMaterial(m);
+    } else if (material) {
+      disposeMaterial(material);
+    }
+  });
 }
 
 async function start(THREE, { ui, overrides }) {
@@ -131,6 +220,11 @@ async function start(THREE, { ui, overrides }) {
   // `bodies` (the createBodies result) carries getPosition, which is what
   // the orbit lines/labels need for live body positions.
   const orbits = createOrbitLines({ scene, labelRoot, bodies });
+  // T7 carry-over (T11 fix, disclosed): hoist the bodies-Map iteration into a
+  // plain array — the render loop's `bodies.bodies.values()` allocated a
+  // fresh Map iterator every frame (soak heap-growth hygiene). The Map is
+  // built once in createBodies and never mutated afterwards.
+  const bodyList = [...bodies.bodies.values()];
 
   // --- post-processing (T8) ----------------------------------------------------
   // Bloom + grain/vignette composer chain. Construction failure disables it
@@ -207,6 +301,9 @@ async function start(THREE, { ui, overrides }) {
       // data module's body table; valid names delegate to the director.
       if (Object.hasOwn(BODIES, name)) director.flyTo(name);
     },
+    // T11 (controller clarification 3): APP_VERSION — a literal constant,
+    // because package.json is private and carries no version field.
+    version: APP_VERSION,
   };
 
   // --- debug overlay -----------------------------------------------------------
@@ -244,6 +341,17 @@ async function start(THREE, { ui, overrides }) {
   // Raw-input flag for the director (set by the listeners below, consumed by
   // each director.update() call).
   let hadInput = false;
+  // Context-loss state (T11): the loop must never render on a lost context.
+  let contextLost = false;
+  let recoveryTimer = null;
+  // Pointer-input state (T11): fine-pointer hover highlight + tap detection.
+  // The raycaster/ndc scratch objects are reused — no per-event allocation
+  // from our side (three allocates the tiny intersection list itself).
+  const finePointer = matchMedia('(pointer: fine)');
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  let hoverName = null;
+  let pointerDown = null; // {id, x, y, time} of the live pointerdown, for taps
   // T10 UI-sync state (change-detecting: the frame loop writes to the DOM
   // only when a decision actually flips): last mode seen by the card sync,
   // and the info card's visibility + focused body.
@@ -257,6 +365,12 @@ async function start(THREE, { ui, overrides }) {
   let cursorIdle = false;
 
   function frame(now) {
+    // Context-loss guard (T11): pause() already stopped the loop on loss;
+    // this covers a resume() that raced the loss (e.g. visibilitychange).
+    if (contextLost) {
+      rafId = null;
+      return;
+    }
     rafId = requestAnimationFrame(frame);
     const rawDt = (now - lastTime) / 1000;
     lastTime = now;
@@ -293,7 +407,7 @@ async function start(THREE, { ui, overrides }) {
 
     starfield.update(dt);
     sun.update(dt);
-    for (const body of bodies.bodies.values()) body.update(dt, state.simDays);
+    for (const body of bodyList) body.update(dt, state.simDays);
     belt.update(dt);
 
     // Director (T9): the bodies have updated, so shot anchors read live
@@ -349,6 +463,9 @@ async function start(THREE, { ui, overrides }) {
       // and its wording adapts to the pointer type (DESIGN.md).
       ui.hideLoader();
       ui.setHint(env.coarsePointer ? 'touch' : 'mouse');
+      // T11: the first rendered frame post-restore clears the resume
+      // overlay (a no-op on the first boot, where it was never shown).
+      ui.hideResume();
       markReady(true);
     }
   }
@@ -367,15 +484,53 @@ async function start(THREE, { ui, overrides }) {
     }
   }
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) pause();
-    else resume();
-  });
+  // --- context-loss recovery (T11) -------------------------------------------
+  // Driven by the module-level webglcontextlost listener (which already
+  // called preventDefault()). Pause the loop — GL calls on a lost context
+  // are no-ops at best and spam/warn at worst — show the resume overlay,
+  // and arm the silent-reload timer in case restoration never completes.
+  function onContextLost() {
+    if (contextLost) return;
+    contextLost = true;
+    pause();
+    ui.showResume();
+    recoveryTimer = setTimeout(() => location.reload(), RECOVERY_TIMEOUT_MS);
+  }
 
-  addEventListener('resize', () => {
+  // Full idempotent re-boot. Tear the old boot down FIRST (synchronously,
+  // before any await: renderer.dispose() removes three.js's own canvas
+  // listeners, so its internal restore handler never runs on the dead
+  // renderer), then re-run start(): the new renderer picks up the RESTORED
+  // context from the same canvas (getContext returns the existing context),
+  // textures are re-fetched (browser-cached), and the loop restarts — the
+  // first rendered frame hides the resume overlay. The old window.solarSystem
+  // keeps answering getState() with the pinned shape until the new boot
+  // replaces it, so the state shape is stable across the whole episode.
+  async function onContextRestored() {
+    try {
+      if (recoveryTimer !== null) {
+        clearTimeout(recoveryTimer);
+        recoveryTimer = null;
+      }
+      teardown();
+      await start(THREE, { ui, overrides });
+    } catch {
+      location.reload(); // re-boot failed: the silent-reload path is the safe exit
+    }
+  }
+
+  // --- listeners (T9 raw takeover + T10 cursor-idle + T11 input) --------------
+  // Every add below has a matching remove in teardown() — the re-boot path
+  // must never double-add.
+  function onVisibilityChange() {
+    if (document.hidden || contextLost) pause();
+    else resume();
+  }
+
+  function onResize() {
     root.resize();
     postfx.setSize(window.innerWidth, window.innerHeight); // CSS pixels; the composer scales by its pixel ratio
-  });
+  }
 
   // --- raw takeover listeners (T9, controller clarification 1) -----------------
   // During the tour controls.enabled === false, and r187 OrbitControls
@@ -393,9 +548,144 @@ async function start(THREE, { ui, overrides }) {
       ui.setCursorIdle(false);
     }
   }
-  canvas.addEventListener('pointerdown', () => { hadInput = true; noteInput(); });
-  canvas.addEventListener('pointermove', (e) => { if (e.buttons > 0) hadInput = true; noteInput(); });
-  canvas.addEventListener('wheel', () => { hadInput = true; noteInput(); }, { passive: true });
+
+  // --- pointer input (T11, controller clarification 2) -------------------------
+  // Tap = pointer travel < 6 px within < 400 ms. A tap raycasts the
+  // invisible hit spheres (planets.js hitTargets; r187's Raycaster picks
+  // invisible objects — it gates on layers only): a hit flies to the body
+  // and shows its info card; empty space releases focus. Esc does the
+  // release too. Bare hover NEVER feeds hadInput (T9 ruling) — on a fine
+  // pointer it only re-arms the cursor, brightens the body's label, and
+  // sets the canvas cursor.
+  function pickBody(clientX, clientY) {
+    // Pre-first-frame guard: scene/camera matrixWorlds are still identity
+    // until the first render, so a click during loading would raycast
+    // garbage. No picking until the scene has actually rendered once.
+    if (!readyMarked) return null;
+    ndc.set((clientX / window.innerWidth) * 2 - 1, -(clientY / window.innerHeight) * 2 + 1);
+    raycaster.setFromCamera(ndc, root.camera);
+    const hits = raycaster.intersectObjects(bodies.hitTargets, false);
+    return hits.length > 0 ? hits[0].object.userData.bodyName : null;
+  }
+
+  function setHover(name) {
+    if (name === hoverName) return;
+    if (hoverName !== null) {
+      const previous = labelRoot.querySelector(`[data-body-name="${hoverName}"]`);
+      if (previous) previous.classList.remove('hovered');
+    }
+    hoverName = name;
+    if (name !== null) {
+      const label = labelRoot.querySelector(`[data-body-name="${name}"]`);
+      if (label) label.classList.add('hovered');
+    }
+    canvas.style.cursor = name !== null ? 'pointer' : '';
+  }
+
+  function onPointerDown(e) {
+    hadInput = true;
+    noteInput();
+    pointerDown = { id: e.pointerId, x: e.clientX, y: e.clientY, time: performance.now() };
+  }
+
+  function onPointerMove(e) {
+    if (e.buttons > 0) hadInput = true;
+    noteInput();
+    if (finePointer.matches) setHover(pickBody(e.clientX, e.clientY));
+  }
+
+  function onPointerUp(e) {
+    const down = pointerDown;
+    pointerDown = null;
+    if (down === null || down.id !== e.pointerId) return;
+    const travel = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+    const duration = performance.now() - down.time;
+    if (travel >= TAP_TRAVEL_PX || duration >= TAP_DURATION_MS) return; // a drag, not a tap
+    const name = pickBody(e.clientX, e.clientY);
+    if (name !== null) {
+      director.flyTo(name);
+      ui.showInfoCard(name); // idempotent with the frame loop's change-gated sync (T10)
+      // The tap IS the takeover: consume the pending raw-input flag so the
+      // same frame's director.update() doesn't cancel the fly-to with a
+      // takeover (pointerdown and a fast tap usually land in one frame gap).
+      hadInput = false;
+    } else {
+      director.setFocus(null);
+      ui.hideInfoCard();
+    }
+  }
+
+  function onPointerCancel() {
+    pointerDown = null;
+  }
+
+  function onWheel() {
+    hadInput = true;
+    noteInput();
+  }
+
+  function onKeyDown(e) {
+    if (e.key === 'Escape') {
+      director.setFocus(null);
+      ui.hideInfoCard();
+    }
+  }
+
+  canvas.addEventListener('pointerdown', onPointerDown);
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerup', onPointerUp);
+  canvas.addEventListener('pointercancel', onPointerCancel);
+  canvas.addEventListener('wheel', onWheel, { passive: true });
+  window.addEventListener('keydown', onKeyDown);
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  window.addEventListener('resize', onResize);
+
+  // --- teardown (T11 re-boot path) ---------------------------------------------
+  // Removes every listener this boot added, resets the DOM state it owns, and
+  // disposes its GPU resources (scene-graph traversal + renderer + controls +
+  // composer). The re-boot's start() then re-adds everything from scratch —
+  // no double-add, no leaks across context-loss cycles.
+  function teardown() {
+    currentBoot = null;
+    pause();
+    if (recoveryTimer !== null) {
+      clearTimeout(recoveryTimer);
+      recoveryTimer = null;
+    }
+    canvas.removeEventListener('pointerdown', onPointerDown);
+    canvas.removeEventListener('pointermove', onPointerMove);
+    canvas.removeEventListener('pointerup', onPointerUp);
+    canvas.removeEventListener('pointercancel', onPointerCancel);
+    canvas.removeEventListener('wheel', onWheel);
+    window.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('resize', onResize);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    setHover(null); // clears the label class + the inline canvas cursor
+    ui.hideInfoCard(); // a tap during the lost episode must not leave a stale card
+    ui.hideTitleCard();
+    ui.setCursorIdle(false);
+    labelRoot.remove();
+    root.controls.dispose();
+    postfx.dispose();
+    disposeSceneTree(root.scene);
+    renderer.dispose(); // also removes three.js's own canvas listeners
+  }
+
+  // A loss that landed while this boot was still starting up (the module
+  // handler had no boot to hand it to): enter recovery now that the boot
+  // exists. A loss AND a restore in the same window means the fresh context
+  // is already good (three's renderer listeners caught both) — boot normally.
+  if (lostWhileBooting) {
+    lostWhileBooting = false;
+    const restoredToo = restoredWhileBooting;
+    restoredWhileBooting = false;
+    if (!restoredToo) onContextLost();
+  } else {
+    restoredWhileBooting = false;
+  }
+
+  // Register this boot with the module-level context-loss listeners.
+  currentBoot = { onContextLost, onContextRestored };
 
   resume();
 }

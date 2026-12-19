@@ -383,6 +383,14 @@ body {
   user-select: none;
 }
 
+/* T11 hover state (additive): main.js toggles .hovered on the label of the
+   body under a fine pointer, and sets the canvas cursor to pointer in the
+   same moment (reset otherwise). The base rule above is untouched. */
+.orbit-label.hovered {
+  color: rgba(245, 239, 230, 1);
+  text-shadow: 0 0 10px rgba(143, 183, 255, 0.7), 0 1px 6px rgba(0, 0, 0, 0.9);
+}
+
 /* ---------------------------------------------------------------------------
    Phone ergonomics
    --------------------------------------------------------------------------- */
