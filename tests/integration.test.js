@@ -49,8 +49,19 @@ test('context loss recovers to a rendered scene', async () => {
   // Resume overlay visible while the context is lost.
   const resumeHidden = await page.evaluate(() => document.querySelector('#resume').hidden);
   assert.equal(resumeHidden, false, '#resume must be visible during context loss');
-  await page.evaluate(() => window.__ext.restoreContext());
+  await page.evaluate(() => {
+    // Marker set BEFORE restoreContext (additive hardening, review): the
+    // pinned wait below could also be satisfied by a FRESH page from the
+    // silent-reload path (#resume starts hidden; bodyCount is 10 at API
+    // install). A reload wipes window.__episode — its survival after the
+    // wait proves this page went through in-place recovery.
+    window.__episode = Date.now();
+    window.__ext.restoreContext();
+  });
   await page.waitForFunction('window.solarSystem.getState().bodyCount === 10 && document.querySelector("#resume").hidden', { timeout: 15000 });
+  const episode = await page.evaluate(() => window.__episode);
+  assert.equal(typeof episode, 'number',
+    'window.__episode marker was wiped — a silent reload occurred instead of in-place recovery');
   assert.equal(page.errors.length, 0, page.errors.join('\n'));
   await page.close();
 });
@@ -113,6 +124,11 @@ test('60 s soak: stable fps, bounded heap growth, zero errors', async () => {
   const st = await page.evaluate(() => window.solarSystem.getState());
 
   assert.ok(avgFps > 5, `average fps ${avgFps.toFixed(2)} must exceed 5 over 60 s`);
+  // Additive hardening (review): the rAF count above measures the TEST's own
+  // loop — frames keep flowing even if the app's render loop silently died.
+  // Assert the app's own EMA (getState().fps) too. App fps measured ~16-18
+  // under SwiftShader, so the same >5 threshold carries the same margin.
+  assert.ok(st.fps > 5, `the app's own EMA fps (${st.fps}) must exceed 5 at the 60 s mark`);
   assert.ok(heapGrowthMB < 30, `heap growth ${heapGrowthMB.toFixed(1)} MB must stay under 30 MB`);
   assert.equal(st.bodyCount, 10);
   assert.equal(page.errors.length, 0, page.errors.join('\n'));

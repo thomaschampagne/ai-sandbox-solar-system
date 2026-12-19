@@ -49,12 +49,14 @@ A phone loads only the mobile set (~3.6 MB of textures on top of the code).
 
 Two environment notes for fresh machines:
 
-- **`allowScripts` in `package.json`:** `puppeteer` and `sharp` install
-  binaries via postinstall scripts (puppeteer downloads/links its bundled
-  Chromium). The `allowScripts` field whitelists puppeteer's script for
-  package managers that gate dependency install scripts by default — keep it,
-  or allow the scripts through your package manager's equivalent mechanism,
-  or `npm test`/`npm run build:assets` will fail on missing binaries.
+- **`allowScripts` in `package.json`:** of the two tooling dependencies, only
+  `puppeteer` runs an install script (its postinstall downloads/links the
+  bundled Chromium); `sharp` ships prebuilt binaries through optional
+  platform-specific deps (`@img/*`) and needs no script gating. The
+  `allowScripts` field whitelists puppeteer's script for package managers
+  that gate dependency install scripts by default — keep it (or allow the
+  script through your package manager's equivalent mechanism), or
+  `npm test` will fail on a missing Chromium binary.
 - **Fresh Linux containers:** launching Chromium (via puppeteer, for
   `npm test`) additionally needs Chrome's system libraries. On
   Fedora/RHEL/CentOS: `dnf install nss atk at-spi2-atk cups-libs libdrm
