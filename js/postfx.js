@@ -12,6 +12,11 @@
  * exactly this reason) and OutputPass owns the final tone map + sRGB
  * encode at the end of the chain.
  *
+ * Scene MSAA: the renderer's antialias:true only covers the default
+ * framebuffer, so the composer is built on custom HalfFloat render targets
+ * carrying per-tier `samples` (see MSAA_SAMPLES) — setTier rebuilds them
+ * via composer.reset() when the policy changes the sample count.
+ *
  * Browser-only module: top level is DOM-free — constants, GLSL template
  * strings, and function declarations only; every three.js object is
  * created inside createPostFX().
@@ -53,6 +58,21 @@ const GRAIN_AMOUNT = { high: 0.035, medium: 0.028, low: 0.022 };
 
 /** Vignette strength. Pinned at high; uniform across tiers (mobile included). */
 const VIGNETTE_AMOUNT = 0.28;
+
+/**
+ * MSAA sample counts for the composer's render targets, per tier. The
+ * renderer's `antialias: true` only affects the default framebuffer; with
+ * the composer in the path, scene MSAA lives here instead. Three clamps to
+ * capabilities.maxSamples at framebuffer creation, so over-specifying is
+ * safe.
+ */
+const MSAA_SAMPLES = { high: 4, medium: 2, low: 0 };
+
+/**
+ * Mobile profile caps MSAA at 2: device dpr is usually ≥ 2 there (jaggies
+ * are already hidden) and mobile GPUs should stay cheap.
+ */
+const MOBILE_SAMPLE_CAP = 2;
 
 // ---------------------------------------------------------------------------
 // GLSL — grain + vignette pass
@@ -135,11 +155,34 @@ export function createPostFX({ renderer, scene, camera, tier, mobile }) {
   let grainPass = null;
   let outputPass = null;
   let currentTier = startTier;
+  let currentSamples = samplesFor(startTier);
   let elapsed = 0;
   const canvasSize = new THREE.Vector2(); // reused on resize/tier paths — no per-frame allocation
 
+  function samplesFor(t) {
+    const samples = MSAA_SAMPLES[t];
+    return isMobile ? Math.min(samples, MOBILE_SAMPLE_CAP) : samples;
+  }
+
+  /** Device-pixel render target with the given MSAA sample count. */
+  function makeRenderTarget(samples) {
+    renderer.getSize(canvasSize); // CSS pixels
+    const pixelRatio = renderer.getPixelRatio();
+    return new THREE.WebGLRenderTarget(
+      Math.max(1, Math.round(canvasSize.x * pixelRatio)),
+      Math.max(1, Math.round(canvasSize.y * pixelRatio)),
+      { type: THREE.HalfFloatType, samples },
+    );
+  }
+
   try {
-    composer = new EffectComposer(renderer);
+    composer = new EffectComposer(renderer, makeRenderTarget(currentSamples));
+    // The RT we pass is device-sized, and the composer derives its internal
+    // _width/_height from it — but the pass-size convention is CSS pixels,
+    // so normalise immediately (dimensions match: no reallocation).
+    renderer.getSize(canvasSize);
+    composer.setSize(canvasSize.x, canvasSize.y);
+
     composer.addPass(new RenderPass(scene, camera));
 
     // The constructor resolution is a placeholder: addPass/our setSize
@@ -202,6 +245,14 @@ export function createPostFX({ renderer, scene, camera, tier, mobile }) {
     // before calling this; resync the composer (setPixelRatio re-runs
     // setSize across all passes), then re-apply the tier-scaled bloom size.
     composer.setPixelRatio(renderer.getPixelRatio());
+    const samples = samplesFor(currentTier);
+    if (samples !== currentSamples) {
+      currentSamples = samples;
+      // reset() disposes both old targets and installs the new one (its
+      // clone preserves samples); the multisampled framebuffers rebuild
+      // lazily on the next bind, reading the new sample counts.
+      composer.reset(makeRenderTarget(samples));
+    }
     applyBloomResolution();
   }
 
