@@ -16,19 +16,17 @@
 const TIERS = ['high', 'medium', 'low'];
 
 /**
- * Width (CSS px) below which the mobile texture set is chosen.
- * NOTE: the task brief's prose says 900 here, but its verbatim test table
- * requires innerWidth 800 → 'full' (task-5-brief.md, test line 28), i.e. a
- * cutoff ≤ 800; 768 (the tier-width threshold, matching DESIGN.md) is the
- * closest brief-consistent value. See task-5-report.md — reconcile the brief
- * and this constant together before changing either.
+ * Weak-device heuristics. DESIGN.md "Device adaptation" pins ONE shared
+ * predicate for both outputs: coarse pointer OR viewport < 768 px OR
+ * deviceMemory ≤ 4 OR hardwareConcurrency ≤ 4 → start 'medium', and
+ * "Texture set selection: same heuristics → mobile set … otherwise the full
+ * set". So a weak device gets tier 'medium' AND texSet 'mobile'. (The task
+ * brief's prose "texSet = innerWidth < 900" was discarded by the controller
+ * as a plan-authoring error; see task-5-report.md.)
  */
-const MOBILE_TEXSET_WIDTH = 768;
-
-/** Device heuristics for starting at the medium tier (DESIGN.md). */
-const MEDIUM_TIER_WIDTH = 768; // viewport < 768 px
-const MEDIUM_TIER_MEMORY_GB = 4; // navigator.deviceMemory <= 4
-const MEDIUM_TIER_CORES = 4; // hardwareConcurrency <= 4
+const WEAK_DEVICE_WIDTH = 768; // viewport < 768 px
+const WEAK_DEVICE_MEMORY_GB = 4; // navigator.deviceMemory <= 4
+const WEAK_DEVICE_CORES = 4; // hardwareConcurrency <= 4
 
 /** Watchdog hysteresis (DESIGN.md "Performance & robustness"). */
 const LOW_FPS = 45; // below this, a sample counts toward a downgrade streak
@@ -41,9 +39,12 @@ const UPGRADE_SECONDS = 10; // accumulated high-fps seconds → step up one tier
 // ---------------------------------------------------------------------------
 
 /**
- * Initial quality decision from device hints. Every field of `env` may be
- * undefined (desktop browsers lack deviceMemory; callers may lack data) —
- * undefined numerics never trigger their rule.
+ * Initial quality decision from device hints — ONE shared weak-device
+ * predicate drives both outputs (DESIGN.md "same heuristics"): weak →
+ * {texSet: 'mobile', tier: 'medium'}, otherwise {texSet: 'full',
+ * tier: 'high'}. Every field of `env` may be undefined (desktop browsers
+ * lack deviceMemory; callers may lack data) — undefined numerics never
+ * trigger their rule.
  *
  * @param {{coarsePointer?: boolean, innerWidth?: number, deviceMemory?: number,
  *          hardwareConcurrency?: number}} env
@@ -51,14 +52,14 @@ const UPGRADE_SECONDS = 10; // accumulated high-fps seconds → step up one tier
  */
 export function detectProfile(env = {}) {
   const { coarsePointer, innerWidth, deviceMemory, hardwareConcurrency } = env;
-  const texSet =
-    innerWidth !== undefined && innerWidth < MOBILE_TEXSET_WIDTH ? 'mobile' : 'full';
   const weakDevice =
-    Boolean(coarsePointer) ||
-    (innerWidth !== undefined && innerWidth < MEDIUM_TIER_WIDTH) ||
-    (deviceMemory !== undefined && deviceMemory <= MEDIUM_TIER_MEMORY_GB) ||
-    (hardwareConcurrency !== undefined && hardwareConcurrency <= MEDIUM_TIER_CORES);
-  return { texSet, tier: weakDevice ? 'medium' : 'high' };
+    coarsePointer === true ||
+    (innerWidth != null && innerWidth < WEAK_DEVICE_WIDTH) ||
+    (deviceMemory != null && deviceMemory <= WEAK_DEVICE_MEMORY_GB) ||
+    (hardwareConcurrency != null && hardwareConcurrency <= WEAK_DEVICE_CORES);
+  return weakDevice
+    ? { texSet: 'mobile', tier: 'medium' }
+    : { texSet: 'full', tier: 'high' };
 }
 
 // ---------------------------------------------------------------------------

@@ -5,9 +5,9 @@ import { parseOverrides, detectProfile, applyOverrides, createWatchdog } from '.
 test('detectProfile table', () => {
   assert.deepEqual(detectProfile({ coarsePointer: false, innerWidth: 1920 }), { texSet: 'full', tier: 'high' });
   assert.deepEqual(detectProfile({ coarsePointer: true, innerWidth: 390 }), { texSet: 'mobile', tier: 'medium' });
-  assert.deepEqual(detectProfile({ innerWidth: 1024, deviceMemory: 4 }), { texSet: 'full', tier: 'medium' });
+  assert.deepEqual(detectProfile({ innerWidth: 1024, deviceMemory: 4 }), { texSet: 'mobile', tier: 'medium' });
   assert.deepEqual(detectProfile({ innerWidth: 1440, hardwareConcurrency: 8 }), { texSet: 'full', tier: 'high' });
-  assert.deepEqual(detectProfile({ coarsePointer: true, innerWidth: 800, deviceMemory: 8, hardwareConcurrency: 8 }), { texSet: 'full', tier: 'medium' });
+  assert.deepEqual(detectProfile({ coarsePointer: true, innerWidth: 800, deviceMemory: 8, hardwareConcurrency: 8 }), { texSet: 'mobile', tier: 'medium' });
   assert.deepEqual(detectProfile({}), { texSet: 'full', tier: 'high' }); // undefined numerics don't trigger
 });
 
