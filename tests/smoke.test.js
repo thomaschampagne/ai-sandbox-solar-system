@@ -139,6 +139,24 @@ test('flyTo shows info card', async () => {
   await page.waitForFunction('window.solarSystem && window.solarSystem.ready', { timeout: 30000 });
   await page.evaluate(() => window.solarSystem.flyTo('mars'));
   await page.waitForFunction('document.querySelector("#info-card")?.textContent.includes("Mars")', { timeout: 8000 });
+  const rowCount = await page.$$eval('#info-card .card-rows dt', els => els.length);
+  assert.ok(rowCount >= 8, `info card stat rows = ${rowCount}`);
+  const overflowY = await page.$eval('#info-card', el => getComputedStyle(el).overflowY);
+  assert.equal(overflowY, 'auto');
+  assert.equal(page.errors.length, 0, page.errors.join('\n'));
+  await page.close();
+});
+
+test('title card keeps 2–3 key-stat chips', async () => {
+  const page = await newPage(browser);
+  await page.goto(`${srv.origin}/index.html`);
+  await page.waitForFunction('window.solarSystem && window.solarSystem.ready', { timeout: 30000 });
+  // the tour's first card shot (the Sun) arrives ~12–26 s in
+  await page.waitForFunction("document.querySelector('#title-card')?.classList.contains('visible')", { timeout: 45000 });
+  const chips = await page.$$eval('#title-card .chip', els => els.length);
+  assert.ok(chips >= 2 && chips <= 3, `title-card chips = ${chips}`);
+  const firstLabel = await page.$eval('#title-card .chip .chip-label', el => el.textContent);
+  assert.equal(firstLabel, 'Diameter');
   assert.equal(page.errors.length, 0, page.errors.join('\n'));
   await page.close();
 });

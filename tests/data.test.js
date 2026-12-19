@@ -45,16 +45,28 @@ test('every BODIES texture key resolves in TEXTURE_FILES (16-name vocabulary)', 
   assert.equal(Object.keys(TEXTURE_FILES).length, 16); // binding vocabulary: 15 body textures + milkyway
 });
 
-test('card data complete for all planets', () => {
-  for (const n of PLANET_ORDER) {
+test('card data complete for all ten bodies', () => {
+  for (const n of ['sun', ...PLANET_ORDER, 'moon']) {
     const c = buildCardData(n);
     assert.ok(c.displayName && c.epithet && c.blurb && c.funFact, n);
-    assert.ok(c.stats.length >= 4, n);
+    assert.ok(c.stats.length >= 8, `${n}: stats.length = ${c.stats.length}`);
+    const labels = new Set(c.stats.map(([label]) => label));
+    assert.equal(labels.size, c.stats.length, `${n}: duplicate stat labels`);
+    assert.ok(c.keyStats.length >= 2 && c.keyStats.length <= 3,
+      `${n}: keyStats.length = ${c.keyStats.length}`);
+    for (const [label, value] of c.keyStats) {
+      assert.ok(c.stats.some(([l, v]) => l === label && v === value),
+        `${n}: keyStats pair [${label}, ${value}] missing from stats`);
+    }
   }
   // tour cards and tap cards also address the Sun and Moon:
   assert.ok(buildCardData('sun').epithet);
   assert.ok(buildCardData('moon').blurb);
   assert.throws(() => buildCardData('pluto'));
+});
+
+test('hint copy covers every world', () => {
+  assert.equal(COPY.ui.hintText, 'Click any world to visit');
 });
 
 test('copy ui strings exist', () => {

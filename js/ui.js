@@ -12,11 +12,16 @@
  * here stay pointer-transparent (css/style.css sets `pointer-events: none`
  * on #ui and .orbit-label; nothing here ever sets `auto`). The canvas must
  * receive every pointer event — OrbitControls, the raw takeover listeners,
- * and T11's future raycasting all depend on it.
+ * and T11's future raycasting all depend on it. (Exhibit expansion: Task 3
+ * adds the body selector as the sole sanctioned exception — its rail/panel/
+ * toggle controls set `pointer-events: auto` in CSS; the canvas still
+ * receives every pointer event everywhere else.)
  *
  * All user-facing copy arrives via `copy` (js/data.js COPY) — no hardcoded
- * strings live in this file. buildCardData() hands out COPY's stats arrays
- * BY REFERENCE: everything below is render-only and never mutates card data.
+ * strings live in this file. buildCardData() hands out COPY's stats/keyStats
+ * arrays BY REFERENCE: everything below is render-only and never mutates
+ * card data. Info cards render `stats` as rows; title cards render
+ * `keyStats` as chips (2–3, DESIGN.md pin).
  */
 
 import { buildCardData } from './data.js';
@@ -58,7 +63,7 @@ function accentCss(hex) {
   return `#${(hex >>> 0).toString(16).padStart(6, '0')}`;
 }
 
-/** Render one body card. READ-ONLY over `data` (stats arrays are shared). */
+/** Render one body card. READ-ONLY over `data` (stats/keyStats arrays are shared). */
 function renderCard(card, data, { withFunFact }) {
   card.replaceChildren();
   card.style.setProperty('--card-accent', accentCss(data.accentHex));
@@ -76,7 +81,7 @@ function renderCard(card, data, { withFunFact }) {
     if (data.funFact) card.appendChild(make('p', 'card-fact', data.funFact));
   } else {
     const chips = make('div', 'card-chips');
-    for (const [label, value] of data.stats) {
+    for (const [label, value] of data.keyStats) {
       const chip = make('span', 'chip');
       chip.appendChild(make('span', 'chip-label', label));
       chip.appendChild(make('span', 'chip-value', value));

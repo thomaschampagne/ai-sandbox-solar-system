@@ -16,7 +16,10 @@
  * Pointer-events discipline (controller ruling 1): #ui and everything inside
  * it (including .orbit-label) stay pointer-transparent — the canvas must
  * receive every pointer event for OrbitControls, the raw takeover listeners,
- * and T11's future raycasting.
+ * and T11's future raycasting. (Exhibit expansion: Task 3 adds the body
+ * selector as the sole sanctioned exception — its rail/panel/toggle controls
+ * set `pointer-events: auto`; the canvas keeps every pointer event
+ * everywhere else.)
  */
 
 /* The `hidden` attribute must win over author display values (the loader is
@@ -235,12 +238,15 @@ body {
   font-size: 12px;
 }
 
-/* Info card: stat rows + "did you know", side panel on wide screens. */
+/* Info card: stat rows + "did you know", side panel on wide screens.
+   max-height + overflow keep the 8-row card scrollable on short viewports. */
 .info-card {
   right: clamp(16px, 3vw, 48px);
   top: 50%;
   translate: 0 -50%; /* standalone property: transform stays free for the animation */
   width: min(360px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
 }
 
 .card-rows {
@@ -395,7 +401,8 @@ body {
    Phone ergonomics
    --------------------------------------------------------------------------- */
 
-/* Info card becomes a bottom sheet that slides up from the fold. */
+/* Info card becomes a bottom sheet that slides up from the fold; the sheet
+   caps at 72dvh and scrolls so the 8-row card fits short phone viewports. */
 @media (max-width: 700px) {
   .info-card {
     left: 0;
@@ -405,6 +412,8 @@ body {
     translate: none;
     width: auto;
     max-width: none;
+    max-height: 72dvh;
+    overflow-y: auto;
     border-radius: 16px 16px 0 0;
     border-left: none;
     border-right: none;
