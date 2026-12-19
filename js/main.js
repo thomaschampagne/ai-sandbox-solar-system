@@ -626,6 +626,11 @@ async function start(THREE, { ui, overrides }) {
 
   function onKeyDown(e) {
     if (e.key === 'Escape') {
+      // DESIGN.md:131/143 — any user input immediately takes over control
+      // (mid-shot cancel, no snap). Esc doubles as card-release in free mode;
+      // feeding the raw-input flag makes the next director.update() run
+      // takeover(), which also clears an in-flight fly-to (T9 semantics).
+      hadInput = true;
       director.setFocus(null);
       ui.hideInfoCard();
     }

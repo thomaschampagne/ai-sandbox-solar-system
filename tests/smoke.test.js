@@ -109,6 +109,18 @@ test('intro tour runs and input takes over', async () => {
   await page.close();
 });
 
+test('Escape takes over control mid-tour (spec: any input cancels, no snap)', async () => {
+  const page = await newPage(browser);
+  await page.goto(`${srv.origin}/index.html`); // default URL: the attract tour is playing
+  await page.waitForFunction('window.solarSystem && window.solarSystem.ready', { timeout: 30000 });
+  const st0 = await page.evaluate(() => window.solarSystem.getState());
+  assert.ok(['intro', 'tour'].includes(st0.mode), st0.mode);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction('window.solarSystem.getState().mode === "free"', { timeout: 5000 });
+  assert.equal(page.errors.length, 0, page.errors.join('\n'));
+  await page.close();
+});
+
 test('loader hides, hint + credits visible', async () => {
   const page = await newPage(browser);
   await page.goto(`${srv.origin}/index.html`);
